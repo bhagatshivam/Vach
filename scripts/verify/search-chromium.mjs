@@ -343,7 +343,7 @@ async function flow(scene, { label, file, query, expectCount = null, fallback = 
   await page.evaluate(() => Array.from(document.querySelectorAll('.search-result')).at(-1).click());
   await until(async () => !(await page.$('.search-overlay-root')), 5000);
   await page.waitForSelector('.search-nav', { timeout: 20000 });
-  const first = await checkLanded(page, `${tag}: tapping the last result`, query);
+  await checkLanded(page, `${tag}: tapping the last result`, query);
   const afterMounted = await mountedChapters(page);
   record(`${tag}: it was a long way off (mounted chapters ${startMounted[0]}..${startMounted[1]} -> ${afterMounted[0]}..${afterMounted[1]})`, afterMounted[0] > startMounted[1] || found < 6);
   const nav0 = await navText(page);
