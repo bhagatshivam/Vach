@@ -156,3 +156,36 @@ describe('PdfPageExtractor - failures', () => {
     await expect(extractor.load(1)).rejects.toThrow('sync boom');
   });
 });
+
+describe('PdfPageExtractor - variants', () => {
+  it('keeps two kinds of load of the same page apart: a search load is not the reader\'s load, and each is still shared with its own kind', async () => {
+    const runs: Array<[number, number]> = [];
+    const extractor = new PdfPageExtractor<string>(async (index, variant) => {
+      runs.push([index, variant]);
+      return `page ${index} variant ${variant}`;
+    });
+    const [reader, search, readerAgain] = [extractor.load(4, 0, 0), extractor.load(4, -1, 1), extractor.load(4, 0, 0)];
+    expect(await reader).toBe('page 4 variant 0');
+    expect(await search).toBe('page 4 variant 1');
+    expect(await readerAgain).toBe('page 4 variant 0');
+    expect(runs).toEqual([[4, 0], [4, 1]]);
+  });
+
+  it('drops waiting loads of every variant when told, each rejected as that page', async () => {
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => (release = resolve));
+    const extractor = new PdfPageExtractor<string>(async () => {
+      await hold;
+      return 'x';
+    });
+    const first = extractor.load(0, 0, 0);
+    const waitingReader = extractor.load(1, 0, 0);
+    const waitingSearch = extractor.load(1, -1, 1);
+    expect(extractor.cancelPending()).toBe(2);
+    await expect(waitingReader).rejects.toBeInstanceOf(PageCancelledError);
+    await expect(waitingSearch).rejects.toBeInstanceOf(PageCancelledError);
+    release();
+    await first;
+  });
+});
+

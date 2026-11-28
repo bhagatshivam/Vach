@@ -25,7 +25,7 @@ const CHAPTERS = 40;
 const H = 2000;
 const VH = 800;
 
-const fake = vi.hoisted(() => ({ opens: 0, searchable: true, pdf: false, scannedPages: false, titleOf: (i: number) => `Chapter ${i + 1}` }));
+const fake = vi.hoisted(() => ({ opens: 0, searchable: true, pdf: false, scannedPages: false, mixedPages: false, titleOf: (i: number) => `Chapter ${i + 1}` }));
 
 const html = (i: number) => `<p>CH_${i} alpha</p><p>The needle number ${i} is here</p><p>CH_${i} beta needle</p>`;
 
@@ -57,8 +57,10 @@ vi.mock('../lib/pdf', () => ({
   openPdf: async () => ({
     title: 'A PDF',
     numPages: 40,
-    loadPage: async (i: number) =>
-      fake.scannedPages
+    loadPage: async (i: number, priority = 0) =>
+      fake.mixedPages && priority >= 0
+        ? { html: `<figure class="pdf-page pdf-page-mixed" id="pdf-page-${i + 1}" style="aspect-ratio:1/1"><p hidden>CH_${i}</p><img class="pdf-page-img" alt=""/></figure>`, pageKind: 'text' }
+        : fake.scannedPages
         ? { html: `<figure class="pdf-page" id="pdf-page-${i + 1}" style="aspect-ratio:1/1"><img class="pdf-page-img" alt=""/></figure>`, pageKind: 'raster' }
         : { html: html(i), pageKind: 'text' },
     cancelPending: () => 0,
@@ -100,6 +102,7 @@ beforeEach(() => {
   fake.opens = 0;
   fake.searchable = true;
   fake.scannedPages = false;
+  fake.mixedPages = false;
   highlights.clear();
   vi.stubGlobal('CSS', { highlights });
   vi.stubGlobal('Highlight', FakeHighlight);
@@ -313,5 +316,17 @@ describe('ReaderScreen - searching a PDF', () => {
     await search('needle');
     await waitFor(() => expect(screen.getByText(/This PDF has no text to search/)).toBeTruthy(), { timeout: 20000 });
     expect(screen.queryByText('No matches.')).toBeNull();
+  });
+
+  it('a page shown rasterized (M2b\'s fallback) is found by its text, and a tap on the result takes the reader to the page, with nothing to mark', async () => {
+    fake.mixedPages = true;
+    await openReader(pdfFile);
+    await search('needle');
+    await waitFor(() => expect(screen.getByText('Whole book indexed')).toBeTruthy(), { timeout: 20000 });
+    fireEvent.click(screen.getAllByRole('button', { name: /needle number 30 is here/ })[0]);
+    await waitFor(() => expect(mounted()).toContain(30), { timeout: 10000 });
+    await waitFor(() => expect(scrollY).toBeCloseTo((30 - mounted()[0]) * H, 0), { timeout: 10000 });
+    expect(highlighted()).toEqual([]); // no text on the page to mark
+    expect(screen.queryByRole('dialog', { name: 'Search in this book' })).toBeNull();
   });
 });

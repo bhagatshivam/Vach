@@ -16,6 +16,8 @@ export class PageCancelledError extends Error {
 
 interface Job<T> {
   index: number;
+  /** 0 for the reader; 1 for a search index load (a different result for the same page, so the two are never shared). */
+  variant: number;
   priority: number;
   /** Arrival order, so equal priorities run first come first served. */
   order: number;
@@ -26,14 +28,14 @@ interface Job<T> {
 }
 
 export class PdfPageExtractor<T> {
-  private readonly run: (pageIndex: number) => Promise<T>;
+  private readonly run: (pageIndex: number, variant: number) => Promise<T>;
   private readonly concurrency: number;
-  private readonly jobs = new Map<number, Job<T>>();
+  private readonly jobs = new Map<string, Job<T>>();
   private running = 0;
   private counter = 0;
   private destroyed = false;
 
-  constructor(run: (pageIndex: number) => Promise<T>, concurrency = 1) {
+  constructor(run: (pageIndex: number, variant: number) => Promise<T>, concurrency = 1) {
     this.run = run;
     this.concurrency = Math.max(1, concurrency);
   }
@@ -42,9 +44,10 @@ export class PdfPageExtractor<T> {
    * The result for page `pageIndex` (0-based). A page that is already queued or running is not queued again (it may be
    * moved up if this request is more urgent). A higher `priority` runs sooner.
    */
-  load(pageIndex: number, priority = 0): Promise<T> {
+  load(pageIndex: number, priority = 0, variant = 0): Promise<T> {
     if (this.destroyed) return Promise.reject(new PageCancelledError(pageIndex));
-    const known = this.jobs.get(pageIndex);
+    const key = `${variant}:${pageIndex}`;
+    const known = this.jobs.get(key);
     if (known) {
       if (!known.started && priority > known.priority) known.priority = priority;
       return known.promise;
@@ -57,7 +60,7 @@ export class PdfPageExtractor<T> {
     });
     // A caller that was cancelled and does not care must not cause an unhandled rejection.
     promise.catch(() => {});
-    this.jobs.set(pageIndex, { index: pageIndex, priority, order: this.counter++, promise, resolve, reject, started: false });
+    this.jobs.set(key, { index: pageIndex, variant, priority, order: this.counter++, promise, resolve, reject, started: false });
     this.pump();
     return promise;
   }
@@ -65,10 +68,10 @@ export class PdfPageExtractor<T> {
   /** Drops every job that has not started (their promises reject with PageCancelledError); a running one finishes. Returns how many were dropped. */
   cancelPending(): number {
     let dropped = 0;
-    for (const [index, job] of this.jobs) {
+    for (const [key, job] of this.jobs) {
       if (job.started) continue;
-      this.jobs.delete(index);
-      job.reject(new PageCancelledError(index));
+      this.jobs.delete(key);
+      job.reject(new PageCancelledError(job.index));
       dropped++;
     }
     return dropped;
@@ -102,14 +105,15 @@ export class PdfPageExtractor<T> {
     this.running++;
     let work: Promise<T>;
     try {
-      work = this.run(job.index);
+      work = this.run(job.index, job.variant);
     } catch (error) {
       work = Promise.reject(error);
     }
     work.then(job.resolve, job.reject).finally(() => {
       this.running--;
       // Only forget the job if it is still this one (cancelPending never removes a started job, so it always is).
-      if (this.jobs.get(job.index) === job) this.jobs.delete(job.index);
+      const key = `${job.variant}:${job.index}`;
+      if (this.jobs.get(key) === job) this.jobs.delete(key);
       this.pump();
     });
   }

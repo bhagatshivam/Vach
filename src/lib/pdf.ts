@@ -22,6 +22,9 @@ import type { FileSource } from './fileBridge';
 import type { TocItem } from './toc';
 import { BridgeRangeTransport, PDF_INITIAL_BYTES, PDF_RANGE_CHUNK_BYTES } from './pdfRangeTransport';
 import { PdfPageExtractor } from './pdfPages';
+import type { ImageStore, RegisteredImage } from './imageProcessor';
+import { planPageImages, scanPageImages, type BlockExtent, type PaintedImage, type PagePlan, type PlacedFigure, type TextBox } from './pdfImages';
+import { MAX_ENCODED_SIDE, encodeImageObject, getImageObject } from './pdfImageBytes';
 
 // Logged once, main thread only - the worker's own copy of this check logs
 // from pdfWorkerEntry.ts, since it's a separate realm with its own
@@ -64,6 +67,8 @@ interface PositionedTextItem {
   y: number;
   height: number;
   hasEOL: boolean;
+  /** Extent along the line, in user-space units (for M2b's geometry; reconstructPage does not use it). */
+  width: number;
 }
 
 function mode(numbers: number[]): number {
@@ -106,9 +111,18 @@ function escapeHtml(text: string): string {
  * nothing to show", not "image page, skipped".
  */
 function reconstructPage(items: PositionedTextItem[]): string {
+  return renderBlocks(reconstructBlocks(items));
+}
+
+type ReflowBlock = { type: 'heading' | 'paragraph'; text: string; top: number; bottom: number };
+
+const ASCENT_SHARE = 0.85;
+const DESCENT_SHARE = 0.25;
+
+function reconstructBlocks(items: PositionedTextItem[]): ReflowBlock[] {
   const clean = items.filter((item) => item.str.trim().length > 0);
   if (clean.length === 0) {
-    return '';
+    return [];
   }
 
   const leftMargin = mode(clean.map((item) => Math.round(item.x)));
@@ -120,10 +134,15 @@ function reconstructPage(items: PositionedTextItem[]): string {
   const lineHeight = positiveGaps.length > 0 ? mode(positiveGaps) : 14;
   const bodyHeight = mode(clean.map((item) => Math.round(item.height)));
 
-  type Block = { type: 'heading' | 'paragraph'; text: string };
-  const blocks: Block[] = [];
-  let current: Block | null = null;
+  const blocks: ReflowBlock[] = [];
+  let current: ReflowBlock | null = null;
   let prevItem: PositionedTextItem | null = null;
+  const extent = (item: PositionedTextItem) => ({ top: item.y + item.height * ASCENT_SHARE, bottom: item.y - item.height * DESCENT_SHARE });
+  const widen = (block: ReflowBlock, item: PositionedTextItem) => {
+    const e = extent(item);
+    block.top = Math.max(block.top, e.top);
+    block.bottom = Math.min(block.bottom, e.bottom);
+  };
 
   for (const item of clean) {
     const text = item.str.trim();
@@ -135,27 +154,31 @@ function reconstructPage(items: PositionedTextItem[]): string {
 
     if (isHeading) {
       if (current) blocks.push(current);
-      blocks.push({ type: 'heading', text });
+      blocks.push({ type: 'heading', text, ...extent(item) });
       current = null;
     } else if (startsNewParagraph) {
       if (current) blocks.push(current);
-      current = { type: 'paragraph', text };
+      current = { type: 'paragraph', text, ...extent(item) };
     } else if (current) {
       current.text += ' ' + text;
+      widen(current, item);
     } else {
-      current = { type: 'paragraph', text };
+      current = { type: 'paragraph', text, ...extent(item) };
     }
 
     prevItem = item;
   }
   if (current) blocks.push(current);
+  return blocks;
+}
 
-  return blocks
-    .map((block) => {
-      const tag = block.type === 'heading' ? 'h2' : 'p';
-      return `<${tag}>${escapeHtml(block.text)}</${tag}>`;
-    })
-    .join('\n');
+function blockHtml(block: ReflowBlock): string {
+  const tag = block.type === 'heading' ? 'h2' : 'p';
+  return `<${tag}>${escapeHtml(block.text)}</${tag}>`;
+}
+
+function renderBlocks(blocks: ReflowBlock[]): string {
+  return blocks.map(blockHtml).join('\n');
 }
 
 // ---------------------------------------------------------------------------
@@ -327,16 +350,160 @@ export function buildPagePlaceholder(pageNumber: number, widthUnits: number, hei
   return `<figure class="pdf-page" id="pdf-page-${safePage}" style="aspect-ratio:${ratio}"><img class="pdf-page-img" alt="" draggable="false"/></figure>`;
 }
 
-export async function classifyAndRenderPage(page: PDFPageProxy, pageNumber: number): Promise<{ html: string; pageKind: PageKind }> {
+/**
+ * M2b: whether pictures on pages that have text are placed in the reflowed text (see the Phase 3B result in the blueprint).
+ * Everything it does is behind this switch: off, a page is exactly what it was before.
+ */
+let pdfImagePlacementOn = true;
+export function setPdfImagePlacement(on: boolean): void {
+  pdfImagePlacementOn = on;
+}
+
+/**
+ * What a text page with pictures that cannot be placed with confidence becomes. 'raster' (the brief): the page is shown
+ * rasterized by M2a's renderer, so the picture and the layout are there but the text is a picture of a page (not reflowed,
+ * small on a phone, not zoomable). 'text': the page stays exactly what it has always been - reflowed text, no picture.
+ */
+export type PdfFallbackPolicy = 'raster' | 'text';
+let pdfFallbackPolicy: PdfFallbackPolicy = 'raster';
+export function setPdfFallbackPolicy(policy: PdfFallbackPolicy): void {
+  pdfFallbackPolicy = policy;
+}
+export function pdfImagePlacementEnabled(): boolean {
+  return pdfImagePlacementOn;
+}
+
+/** What a text page's pictures did (for the verification harness and the findings; the reader does not read it). */
+export interface M2bOutcome {
+  outcome: 'text' | 'placed' | 'fallback';
+  /** Why a page fell back. */
+  reason?: string;
+  /** Pictures placed. */
+  figures?: number;
+}
+
+/** What the page loader needs to place pictures: the book's image store, and a way to get a picture's bytes again later. */
+export interface PageImageContext {
+  store: ImageStore;
+  /** The bytes of the picture painted by operator `opIndex` of page `pageNumber`, encoded again (the lightbox's full-detail read). */
+  reread(pageNumber: number, opIndex: number): Promise<Uint8Array | null>;
+}
+
+/**
+ * Like buildPagePlaceholder, for a page that has text and could not be reflowed with its pictures: shown rasterized (M2a's
+ * renderer), but NOT counted as a scanned page - its class is `pdf-page pdf-page-mixed`, which pageKindOfHtml does not read as a
+ * picture page, so the scanned-book notice is not fed by it.
+ */
+export function buildMixedPagePlaceholder(pageNumber: number, widthUnits: number, heightUnits: number): string {
+  return buildPagePlaceholder(pageNumber, widthUnits, heightUnits).replace('class="pdf-page"', 'class="pdf-page pdf-page-mixed"');
+}
+
+const SAFE_SRC = /^[A-Za-z0-9:/#._-]+$/;
+
+function figureHtml(info: RegisteredImage, widthShare: number): string | null {
+  if (!SAFE_SRC.test(info.url) || !info.width || !info.height) return null;
+  const w = Math.round(info.width);
+  const h = Math.round(info.height);
+  // The figure is not part of the book's blocks (data-vach-ui, as for the table adapter's chrome): the block numbers saved reading
+  // positions are counted in are exactly the text blocks, with or without pictures.
+  return `<figure class="pdf-figure" data-vach-ui="1" style="width:${(widthShare * 100).toFixed(1)}%"><img src="${info.url}" alt="" width="${w}" height="${h}" style="aspect-ratio:${w} / ${h}" loading="lazy" decoding="async"/></figure>`;
+}
+
+function textBoxes(items: PositionedTextItem[], dx: number, dy: number): TextBox[] {
+  return items.map((i) => ({ str: i.str, x0: i.x - dx, x1: i.x - dx + i.width, y0: i.y - dy - i.height * DESCENT_SHARE, y1: i.y - dy + i.height * ASCENT_SHARE }));
+}
+
+async function figureBytes(page: PDFPageProxy, opList: { fnArray: ArrayLike<number>; argsArray: ArrayLike<unknown> }, opIndex: number): Promise<Awaited<ReturnType<typeof encodeImageObject>>> {
+  const args = opList.argsArray[opIndex] as unknown[];
+  const fn = opList.fnArray[opIndex];
+  const inline = fn === OPS.paintInlineImageXObject || fn === OPS.paintInlineImageXObjectGroup;
+  const object = inline ? args[0] : await getImageObject(page, String(args[0]));
+  return encodeImageObject(object, MAX_ENCODED_SIDE);
+}
+
+/**
+ * M2b for one text page: null when the page has no qualifying picture (the caller does exactly what it always did), otherwise
+ * the page with its pictures placed between the reflowed blocks, or the page rasterized when placing them would be a guess.
+ */
+function planPicturesFor(page: PDFPageProxy, items: PositionedTextItem[], opList: { fnArray: ArrayLike<number>; argsArray: ArrayLike<unknown> }): { plan: PagePlan; painted: PaintedImage[]; blocks: ReflowBlock[] } {
+  const painted = scanPageImages(opList);
+  const blocks = reconstructBlocks(items);
+  if (painted.length === 0) return { plan: { kind: 'none', dropped: 0 }, painted, blocks };
+  const [vx0, vy0, vx1, vy1] = page.view;
+  const shift = (image: PaintedImage): PaintedImage => ({ ...image, box: { x0: image.box.x0 - vx0, x1: image.box.x1 - vx0, y0: image.box.y0 - vy0, y1: image.box.y1 - vy0 } });
+  const extents: BlockExtent[] = blocks.map((b) => ({ top: b.top - vy0, bottom: b.bottom - vy0 }));
+  const plan = planPageImages(painted.map(shift), textBoxes(items, vx0, vy0), extents, { width: vx1 - vx0, height: vy1 - vy0, rotate: page.rotate });
+  return { plan, painted, blocks };
+}
+
+/** For the tests and the findings: what M2b would make of a page (its text and pictures read the way the reader reads them). */
+export async function planPagePictures(page: PDFPageProxy): Promise<PagePlan> {
   const textContent = await page.getTextContent();
   const items: PositionedTextItem[] = textContent.items.map((raw) => {
-    const item = raw as { str: string; transform: number[]; height: number; hasEOL?: boolean };
+    const item = raw as { str: string; transform: number[]; height: number; width: number; hasEOL?: boolean };
+    return { str: item.str, x: item.transform[4], y: item.transform[5], height: item.height, hasEOL: item.hasEOL ?? false, width: item.width };
+  });
+  return planPicturesFor(page, items, await page.getOperatorList()).plan;
+}
+
+async function placePageImages(page: PDFPageProxy, pageNumber: number, items: PositionedTextItem[], context: PageImageContext): Promise<PdfPage | null> {
+  const opList = await page.getOperatorList();
+  const { plan, painted, blocks } = planPicturesFor(page, items, opList);
+  if (painted.length === 0) return null;
+  const viewport = page.getViewport({ scale: 1 });
+  if (plan.kind === 'none') return null;
+  const fallback = (reason: string): PdfPage => {
+    if (pdfFallbackPolicy === 'text') {
+      const raw = renderBlocks(blocks);
+      const html = raw ? sanitizePlainTextOnly(raw) : '';
+      return { html, pageKind: html ? 'text' : 'blank', m2b: { outcome: 'fallback', reason } };
+    }
+    return { html: buildMixedPagePlaceholder(pageNumber, viewport.width, viewport.height), pageKind: 'text', m2b: { outcome: 'fallback', reason } };
+  };
+  if (plan.kind === 'fallback') return fallback(plan.reason);
+
+  const markup = new Map<PlacedFigure, string>();
+  for (const figure of plan.figures) {
+    const encoded = await figureBytes(page, opList, figure.image.opIndex);
+    if (!encoded) return fallback('image-unavailable');
+    const opIndex = figure.image.opIndex;
+    let first: Uint8Array | null = encoded.bytes;
+    const info = context.store.register(`pdf:${pageNumber}:${opIndex}`, encoded.bytes, encoded.mime, {
+      // The first read is the display downscale, which has the bytes in hand; any later one (the lightbox) takes the picture from the document again.
+      read: async () => {
+        if (first) {
+          const bytes = first;
+          first = null;
+          return bytes;
+        }
+        const again = await context.reread(pageNumber, opIndex);
+        if (!again) throw new Error('the picture is no longer in the document');
+        return again;
+      },
+    });
+    const html = figureHtml(info, figure.widthShare);
+    if (!html) return fallback('image-unavailable');
+    markup.set(figure, html);
+  }
+  const parts: string[] = [];
+  for (let i = 0; i <= blocks.length; i++) {
+    for (const figure of plan.figures) if (figure.before === i) parts.push(markup.get(figure)!);
+    if (i < blocks.length) parts.push(sanitizePlainTextOnly(blockHtml(blocks[i])));
+  }
+  return { html: parts.join('\n'), pageKind: 'text', m2b: { outcome: 'placed', figures: plan.figures.length } };
+}
+
+export async function classifyAndRenderPage(page: PDFPageProxy, pageNumber: number, images?: PageImageContext | null): Promise<PdfPage> {
+  const textContent = await page.getTextContent();
+  const items: PositionedTextItem[] = textContent.items.map((raw) => {
+    const item = raw as { str: string; transform: number[]; height: number; width: number; hasEOL?: boolean };
     return {
       str: item.str,
       x: item.transform[4],
       y: item.transform[5],
       height: item.height,
       hasEOL: item.hasEOL ?? false,
+      width: item.width,
     };
   });
 
@@ -349,6 +516,9 @@ export async function classifyAndRenderPage(page: PDFPageProxy, pageNumber: numb
     if (kind !== 'none') {
       return { html: buildPagePlaceholder(pageNumber, viewport.width, viewport.height), pageKind: 'raster' };
     }
+  } else if (images && pdfImagePlacementOn) {
+    const placed = await placePageImages(page, pageNumber, items, images);
+    if (placed) return placed;
   }
 
   const rawHtml = reconstructPage(items);
@@ -362,6 +532,8 @@ export const PAGE_ERROR_HTML = '<p class="chapter-error">[This page could not be
 export interface PdfPage {
   html: string;
   pageKind: PageKind;
+  /** What M2b did with the page's pictures; absent for a page it did not look at. */
+  m2b?: M2bOutcome;
 }
 
 /**
@@ -369,11 +541,11 @@ export interface PdfPage {
  * has. pdf.js's per-page caches are released as soon as the page has been read - independent of, and ahead of, any later
  * on-demand rasterization of a raster page, which re-fetches the page proxy itself.
  */
-async function extractPage(doc: PDFDocumentProxy, pageIndex: number): Promise<PdfPage> {
+async function extractPage(doc: PDFDocumentProxy, pageIndex: number, images: PageImageContext | null = null): Promise<PdfPage> {
   let page: PDFPageProxy | null = null;
   try {
     page = await doc.getPage(pageIndex + 1);
-    return await classifyAndRenderPage(page, pageIndex + 1);
+    return await classifyAndRenderPage(page, pageIndex + 1, images);
   } catch (err) {
     console.error('[pdf] failed to parse page', pageIndex + 1, err);
     return { html: PAGE_ERROR_HTML, pageKind: 'text' };
@@ -535,6 +707,11 @@ export interface PdfHandle {
    * dropped by cancelPending() before it started.
    */
   loadPage(pageIndex: number, priority?: number): Promise<PdfPage>;
+  /**
+   * Hands over the book's ImageStore, so that pictures on text pages (M2b) can be placed in them. A load with a negative priority
+   * (the search index) never places pictures: it gets exactly the text the page has always had.
+   */
+  attachImageStore?(store: ImageStore): void;
   /** Drops the pages that were asked for but have not started: the reader moved on and does not need them. */
   cancelPending(): number;
   /** Title, total, then the pages from `startIndex` (0-based) on, one at a time, as they are extracted. */
@@ -678,8 +855,28 @@ export async function openPdf(source: FileSource, fallbackTitle: string): Promis
 
   let destroyed = false;
   // One page at a time, the most urgent first (see PdfPageExtractor): pdf.js extracts in a single worker anyway.
-  const extractor = new PdfPageExtractor<PdfPage>(async (pageIndex) => {
-    const result = await extractPage(doc, pageIndex);
+  let imageStore: ImageStore | null = null;
+  const imageContext: PageImageContext = {
+    get store() {
+      return imageStore!;
+    },
+    reread: async (pageNumber, opIndex) => {
+      let again: PDFPageProxy | null = null;
+      try {
+        again = await doc.getPage(pageNumber);
+        const opList = await again.getOperatorList();
+        const encoded = await figureBytes(again, opList, opIndex);
+        return encoded ? encoded.bytes : null;
+      } catch (err) {
+        console.error('[pdf] could not read a picture again', err);
+        return null;
+      } finally {
+        again?.cleanup();
+      }
+    },
+  };
+  const extractor = new PdfPageExtractor<PdfPage>(async (pageIndex, variant) => {
+    const result = await extractPage(doc, pageIndex, variant === 0 && imageStore ? imageContext : null);
     // A failed read of the file is not "this page is bad": say what really went wrong, once.
     if (transport.fatalError) throw transport.fatalError;
     return result;
@@ -692,7 +889,10 @@ export async function openPdf(source: FileSource, fallbackTitle: string): Promis
       if (!Number.isInteger(pageIndex) || pageIndex < 0 || pageIndex >= doc.numPages) {
         return Promise.reject(new RangeError(`No page ${pageIndex + 1} (this PDF has ${doc.numPages})`));
       }
-      return extractor.load(pageIndex, priority);
+      return extractor.load(pageIndex, priority, priority < 0 ? 1 : 0);
+    },
+    attachImageStore(store) {
+      imageStore = store;
     },
     cancelPending() {
       return extractor.cancelPending();

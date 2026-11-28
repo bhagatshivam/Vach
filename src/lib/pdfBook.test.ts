@@ -67,6 +67,25 @@ describe('pdfAsBook', () => {
   });
 });
 
+describe('pdfAsBook and M2b', () => {
+  it('hands the book\'s image store to the document, so pictures on text pages are registered with it (and released with it)', () => {
+    const attachImageStore = vi.fn();
+    const book = pdfAsBook(fakeHandle({ attachImageStore }));
+    expect(attachImageStore).toHaveBeenCalledTimes(1);
+    expect(attachImageStore).toHaveBeenCalledWith(book.images);
+  });
+
+  it('asks for a page\'s text for the search index at a priority below every reader request, which never places pictures', async () => {
+    const handle = fakeHandle();
+    await pdfAsBook(handle).loadChapterForSearch!(7);
+    expect(handle.loadPage).toHaveBeenCalledWith(7, -1);
+  });
+
+  it('still works with a document that has no image store hook', () => {
+    expect(() => pdfAsBook(fakeHandle())).not.toThrow();
+  });
+});
+
 describe('pageKindOfHtml', () => {
   it('tells a scanned page from a text page and a blank one', () => {
     expect(pageKindOfHtml('<figure class="pdf-page" id="pdf-page-3" style="aspect-ratio:1/1"><img class="pdf-page-img"/></figure>')).toBe('raster');

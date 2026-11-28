@@ -1266,3 +1266,16 @@
   font-size: 12.5px;
   cursor: pointer;
 }
+
+/* PDF pictures placed in the reflowed text of a page that has text (M2b; lib/pdfImages.ts, pdf.ts). The figure's width is set inline
+   (the picture's share of the page's text column); the picture fills it and keeps its own proportions. */
+.reader-content .pdf-figure {
+  margin: 1em auto;
+}
+
+.reader-content .pdf-figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 0;
+}
