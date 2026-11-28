@@ -692,7 +692,7 @@ export interface EpubBook {
   /**
    * The same chapter's sanitized HTML without its pictures, for building the search index in the background: it reads and
    * registers no image, so indexing a book leaves no blob: URL behind. Its text is exactly the text loadChapter's HTML has.
-   * `lowPriority` asks a book that queues its reads to serve the reader's own pages first (a PDF).
+   * A book that queues its reads (a PDF) serves this after the reader's own pages.
    */
   loadChapterForSearch?(index: number): Promise<string>;
   /** Title and total, then chapters `startIndex`..end in order. */

@@ -1,7 +1,7 @@
 // Synthetic books for the headless-Chromium reader checks (nothing here ships in the app). Deterministic: the same
 // arguments give the same bytes.
 //
-//   epub(chapters)   chapters: [{ title, paragraphs?, text?, short?, table?, wideTable?, image?: 'a' | 'b', uniqueImage? }]
+//   epub(chapters)   chapters: [{ title, paragraphs?, text?, short?, extraHtml?, table?, wideTable?, image?: 'a' | 'b', uniqueImage? }]
 //   tallEpub()       the 10.5M px book from the PR #12 harness: 150 chapters of 15 long paragraphs
 //   ordinaryEpub(n)  a Les Miserables-sized book: n chapters of 8-14 ordinary paragraphs
 //
@@ -58,7 +58,7 @@ export async function epub(chapters, { title = 'Synthetic' } = {}) {
     const body = chapter.short
       ? `<p>${chapter.short}</p>`
       : Array.from({ length: chapter.paragraphs ?? 14 }, () => `<p>${chapter.text ?? LOREM.repeat(3)}</p>`).join('');
-    add(`OEBPS/c${i}.xhtml`, `<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>${chapter.title}</title></head><body><h2>${chapter.title} MARK_${i}</h2>${body}${image}${table}${wide}</body></html>`);
+    add(`OEBPS/c${i}.xhtml`, `<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>${chapter.title}</title></head><body><h2>${chapter.title} MARK_${i}</h2>${body}${chapter.extraHtml ?? ''}${image}${table}${wide}</body></html>`);
   });
   add('OEBPS/nav.xhtml', `<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>Contents</title></head><body><nav epub:type="toc"><ol>${toc.join('')}</ol></nav></body></html>`);
   add('OEBPS/content.opf', `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">urn:test</dc:identifier><dc:title>${title}</dc:title><dc:language>en</dc:language></metadata><manifest>${manifest.join('')}</manifest><spine>${spine.join('')}</spine></package>`);
