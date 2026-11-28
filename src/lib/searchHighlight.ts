@@ -113,7 +113,8 @@ export class MatchPainter {
     const range = this.range;
     if (!overlay || !range) return;
     overlay.textContent = '';
-    for (const rect of Array.from(range.getClientRects())) {
+    const rects = typeof range.getClientRects === 'function' ? Array.from(range.getClientRects()) : [];
+    for (const rect of rects) {
       if (rect.width === 0 || rect.height === 0) continue;
       const box = this.host.createElement('span');
       box.className = 'search-overlay-box';

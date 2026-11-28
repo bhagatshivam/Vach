@@ -680,7 +680,9 @@ export default function ReaderScreen({ file, onBack, overlayCloseRef }: ReaderSc
     }
     (painterRef.current ??= new MatchPainter()).show(range);
     paintedElementRef.current = { element, match: activeMatchRef.current };
-    const target = () => range.getBoundingClientRect().top + window.scrollY - window.innerHeight * 0.3;
+    // Where the match is on the screen: its own rectangle, or (where a Range cannot say) that of the element it is in.
+    const matchTop = () => (typeof range.getBoundingClientRect === 'function' ? range : (range.startContainer.parentElement ?? element)).getBoundingClientRect().top;
+    const target = () => matchTop() + window.scrollY - window.innerHeight * 0.3;
     window.scrollTo({ top: Math.max(0, target()), left: 0, behavior: 'instant' });
     setNavVisible(false);
     let cancelled = false;
