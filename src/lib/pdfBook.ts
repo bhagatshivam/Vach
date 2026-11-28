@@ -29,6 +29,8 @@ export function pdfAsBook(handle: PdfHandle): PdfBook {
     chapterWeights: null,
     images,
     loadChapter: async (index) => (await handle.loadPage(index)).html,
+    // For the search index: after every page the reader asks for, so indexing never makes a page wait.
+    loadChapterForSearch: async (index) => (await handle.loadPage(index, -1)).html,
     cancelPending: () => handle.cancelPending(),
     stream: (startIndex = 0): AsyncGenerator<ParseEvent> => handle.streamChapters(startIndex),
     toc: () => handle.getOutline(),

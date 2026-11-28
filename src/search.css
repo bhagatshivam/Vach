@@ -1,0 +1,234 @@
+/* In-book search (components/SearchSheet.tsx, lib/searchHighlight.ts). Colours of the sheet come from the reader theme (inline style
+   on .search-sheet); the match colour is one translucent yellow that reads on all four themes: over a light page it tints the
+   background behind dark text, over a dark page it lifts it behind light text. */
+
+.search-overlay-root {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+}
+
+.search-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.search-sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  margin: 0 auto;
+  width: 100%;
+  max-width: 640px;
+  max-height: min(78svh, calc(100svh - var(--sat) - 8px));
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  /* The sheet's own background runs behind the gesture bar; only its content is padded clear of it. */
+  padding: 0 max(var(--sar), 0px) var(--sab) max(var(--sal), 0px);
+  border-radius: 14px 14px 0 0;
+  border: 1px solid rgba(128, 128, 128, 0.3);
+  border-bottom: 0;
+  box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.25);
+}
+
+/* A phone on its side: the keyboard leaves very little, so the sheet takes what there is under the status bar. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .search-sheet {
+    max-height: calc(100svh - var(--sat));
+    border-radius: 0;
+  }
+}
+
+.search-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 8px 6px 12px;
+}
+
+.search-input {
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(128, 128, 128, 0.45);
+  background: rgba(128, 128, 128, 0.12);
+  color: inherit;
+  font: inherit;
+  font-size: 16px; /* 16px: below it a phone browser zooms the page when the box is focused */
+}
+
+.search-input::placeholder {
+  color: inherit;
+  opacity: 0.55;
+}
+
+.search-close {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font-size: 26px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.search-status {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
+  padding: 0 16px 6px;
+  font-size: 12.5px;
+  opacity: 0.8;
+}
+
+.search-bar {
+  height: 3px;
+  margin: 0 16px 6px;
+  border-radius: 2px;
+  background: rgba(128, 128, 128, 0.3);
+  overflow: hidden;
+}
+
+.search-bar-fill {
+  height: 100%;
+  background: var(--accent);
+}
+
+.search-results {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 8px;
+  border-top: 1px solid rgba(128, 128, 128, 0.25);
+}
+
+.search-message {
+  margin: 0;
+  padding: 16px;
+  font-size: 14px;
+  line-height: 1.45;
+  opacity: 0.85;
+}
+
+.search-group-title {
+  position: sticky;
+  top: 0;
+  margin: 0;
+  padding: 8px 16px 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  background: inherit;
+  opacity: 0.95;
+}
+
+.search-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.search-result {
+  display: block;
+  width: 100%;
+  padding: 9px 16px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14.5px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+
+.search-result:active,
+.search-result:focus-visible {
+  background: rgba(128, 128, 128, 0.2);
+}
+
+.search-hit {
+  background: rgba(255, 204, 0, 0.5);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+  font-weight: 600;
+}
+
+/* Previous / next while a search is active: a small bar over the bottom of the page. */
+.search-nav {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(12px + var(--sab));
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid rgba(128, 128, 128, 0.4);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.3);
+}
+
+.search-nav button {
+  min-width: 40px;
+  height: 36px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.search-nav button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.search-nav-count {
+  min-width: 7ch;
+  padding: 0 6px;
+  font-size: 13px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* The match in the page. With the CSS Custom Highlight API the browser paints the Range itself ... */
+::highlight(vach-search) {
+  background-color: rgba(255, 204, 0, 0.5);
+}
+
+/* ... without it, boxes laid over the Range's rectangles (lib/searchHighlight.ts), in document coordinates. */
+.search-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.search-overlay-box {
+  position: absolute;
+  background: rgba(255, 204, 0, 0.45);
+  border-radius: 2px;
+  pointer-events: none;
+}

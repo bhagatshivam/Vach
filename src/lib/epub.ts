@@ -595,12 +595,16 @@ export async function sanitizeChapterHtml(
   resolveImage: ResolveImage,
   registerInline: (bytes: Uint8Array, mediaType: string, key: string) => RegisteredImage,
   prepare?: (doc: Document) => void,
+  /** For search: the text is wanted, not the pictures. Nothing is resolved, read or registered for an image, so no blob: URL is made. */
+  textOnly = false,
 ): Promise<string> {
   const doc = new DOMParser().parseFromString(rawHtml, 'text/html');
   prepare?.(doc);
 
-  await convertSvgImagesToImg(doc, chapterDir, resolveImage);
-  await resolveImgSrcs(doc, chapterDir, resolveImage, registerInline);
+  if (!textOnly) {
+    await convertSvgImagesToImg(doc, chapterDir, resolveImage);
+    await resolveImgSrcs(doc, chapterDir, resolveImage, registerInline);
+  }
   keepAnchors(doc);
 
   return sanitizePlainFragment(doc.body?.innerHTML ?? '');
@@ -685,6 +689,12 @@ export interface EpubBook {
   chapterCount: number;
   /** Sanitized HTML for chapter `index`. Never rejects for a bad chapter: that yields an error placeholder, as before. */
   loadChapter(index: number): Promise<string>;
+  /**
+   * The same chapter's sanitized HTML without its pictures, for building the search index in the background: it reads and
+   * registers no image, so indexing a book leaves no blob: URL behind. Its text is exactly the text loadChapter's HTML has.
+   * `lowPriority` asks a book that queues its reads to serve the reader's own pages first (a PDF).
+   */
+  loadChapterForSearch?(index: number): Promise<string>;
   /** Title and total, then chapters `startIndex`..end in order. */
   stream(startIndex?: number): AsyncGenerator<ParseEvent>;
   /**
@@ -801,10 +811,22 @@ export async function openEpub(archive: EpubArchive, fallbackTitle: string): Pro
     }
   }
 
+  async function loadChapterForSearch(index: number): Promise<string> {
+    const href = chapterHrefs[index];
+    if (href === undefined) throw new RangeError(`No chapter ${index} (this book has ${chapterHrefs.length})`);
+    const bytes = await archive.read(href, MAX_CHAPTER_UNCOMPRESSED_BYTES);
+    const noImages = async () => null;
+    const noInline = () => {
+      throw new Error('inline images are not resolved for search');
+    };
+    return sanitizeChapterHtml(decoder.decode(bytes), dirOf(href), noImages, noInline, undefined, true);
+  }
+
   return {
     title,
     chapterCount: chapterHrefs.length,
     loadChapter,
+    loadChapterForSearch,
     toc,
     chapterWeights,
     images,
