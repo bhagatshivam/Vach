@@ -8,6 +8,7 @@ import type { EpubBook } from '../lib/epub';
 import { ChapterList } from '../components/ChapterList';
 import ImageLightbox, { type LightboxImage } from '../components/ImageLightbox';
 import TocDrawer from '../components/TocDrawer';
+import SearchSheet from '../components/SearchSheet';
 import { ImageContext } from '../components/imageContext';
 import { ImageController } from '../lib/imageController';
 import type { FullImage } from '../lib/imageProcessor';
@@ -54,6 +55,10 @@ import {
   type ThemeName,
 } from '../lib/readerSettings';
 import { useSystemTheme } from '../lib/systemTheme';
+import { htmlToSearchText } from '../lib/search';
+import { SearchIndex, type SearchMatch, type SearchState } from '../lib/searchIndex';
+import { runIndexer } from '../lib/searchIndexer';
+import { MatchPainter, locateMatch } from '../lib/searchHighlight';
 
 interface ReaderScreenProps {
   file: LibraryFile;
@@ -278,6 +283,25 @@ export default function ReaderScreen({ file, onBack, overlayCloseRef }: ReaderSc
   // A jump to a page outside the mounted window is in progress (its text is being extracted); a newer jump or Cancel ends it.
   const relocateTokenRef = useRef(0);
   const [relocating, setRelocating] = useState(false);
+
+  // --- In-book search ---
+  // The index belongs to the open file and outlives the book object (a far jump reopens the book underneath it).
+  const searchIndexRef = useRef<SearchIndex | null>(null);
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const lastScrollAtRef = useRef(0);
+  // Only a book that can hand over its text without its pictures (loadChapterForSearch) is searchable.
+  const [searchable, setSearchable] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchState, setSearchState] = useState<SearchState | null>(null);
+  // The match the reader is on (shown highlighted, stepped from the bar at the bottom), and the one still to be revealed.
+  const [activeMatch, setActiveMatch] = useState<{ chapter: number; occurrence: number; query: string } | null>(null);
+  const pendingRevealRef = useRef<{ chapter: number; occurrence: number; query: string } | null>(null);
+  const [revealTick, setRevealTick] = useState(0);
+  const painterRef = useRef<MatchPainter | null>(null);
+  const queryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchOpenRef = useRef(false);
+  const activeMatchRef = useRef<typeof activeMatch>(null);
   const pageKindWindowRef = useRef<PageKind[]>([]);
   const scannedNoticeDismissedRef = useRef(false);
   const [scannedNoticeVisible, setScannedNoticeVisible] = useState(false);
@@ -372,6 +396,10 @@ export default function ReaderScreen({ file, onBack, overlayCloseRef }: ReaderSc
 
         pdfHandleRef.current = opened.pdfHandle;
         epubRef.current = opened.epub;
+        if (typeof opened.epub.loadChapterForSearch === 'function') {
+          if (!searchIndexRef.current) searchIndexRef.current = new SearchIndex(opened.epub.chapterCount);
+          setSearchable(true);
+        }
         weightsRef.current = opened.epub?.chapterWeights ?? null;
         // The table of contents is read in the background (EPUB: only its nav/ncx file; PDF: the outline).
         (opened.epub ? opened.epub.toc() : (opened.pdfHandle?.getOutline() ?? Promise.resolve([])))
@@ -469,6 +497,217 @@ export default function ReaderScreen({ file, onBack, overlayCloseRef }: ReaderSc
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [file, skipRestore, jump]);
+
+  // --- In-book search: the index, the query, the match, the highlight ---
+  // The index is filled in the background once the reader is at its place: a chapter or a page at a time, outward from where
+  // the reader is, never while it is scrolling. It is memory only, and it survives a jump that reopens the book (the indexer
+  // asks for whatever book is open at the moment, and waits while there is none).
+  useEffect(() => {
+    const onScroll = () => {
+      lastScrollAtRef.current = performance.now();
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  useEffect(() => {
+    const index = searchIndexRef.current;
+    if (!contentRevealed || !index || searchAbortRef.current) return;
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
+    void runIndexer(
+      index,
+      {
+        loadHtml: async (chapter) => {
+          const book = epubRef.current;
+          if (!book?.loadChapterForSearch) return null;
+          return book.loadChapterForSearch(chapter);
+        },
+        toText: htmlToSearchText,
+        isPicture: (html) => pdfHandleRef.current !== null && pageKindOfHtml(html) === 'raster',
+      },
+      controller.signal,
+      {
+        startAt: bookRef.current?.firstChapterIndex ?? 0,
+        // Not while the reader is scrolling or being put at its place, and not while the book is being reopened.
+        isBusy: () => performance.now() - lastScrollAtRef.current < 300 || epubRef.current === null || !revealedRef.current,
+        maxTries: 20,
+      },
+    );
+  }, [contentRevealed, totalChapters]);
+
+  // Stops the indexer and forgets the index when the book is closed.
+  useEffect(
+    () => () => {
+      searchAbortRef.current?.abort();
+      searchAbortRef.current = null;
+      searchIndexRef.current?.clear();
+      searchIndexRef.current = null;
+      painterRef.current?.clear();
+      painterRef.current = null;
+      if (queryTimerRef.current) clearTimeout(queryTimerRef.current);
+    },
+    [],
+  );
+
+  // The sheet shows the index's state; while it is open the state follows the indexer (at most a few times a second).
+  useEffect(() => {
+    searchOpenRef.current = searchOpen;
+    const index = searchIndexRef.current;
+    if (!index || (!searchOpen && !activeMatch)) return;
+    setSearchState(index.state());
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const unsubscribe = index.subscribe(() => {
+      if (timer) return;
+      timer = setTimeout(() => {
+        timer = null;
+        setSearchState(index.state());
+      }, 250);
+    });
+    return () => {
+      unsubscribe();
+      if (timer) clearTimeout(timer);
+    };
+  }, [searchOpen, activeMatch]);
+
+  function changeSearchQuery(query: string) {
+    setSearchQuery(query);
+    // A new search: the old match is no longer the reader's.
+    setActiveMatch(null);
+    pendingRevealRef.current = null;
+    painterRef.current?.clear();
+    if (queryTimerRef.current) clearTimeout(queryTimerRef.current);
+    queryTimerRef.current = setTimeout(() => {
+      searchIndexRef.current?.setQuery(query);
+      if (searchIndexRef.current) setSearchState(searchIndexRef.current.state());
+    }, 150);
+  }
+
+  function openSearch() {
+    setShowSettings(false);
+    setTocOpen(false);
+    setSearchOpen(true);
+  }
+
+  /** Ends the search: the highlight and the bar go, the sheet is closed. */
+  function endSearch() {
+    setSearchOpen(false);
+    setActiveMatch(null);
+    pendingRevealRef.current = null;
+    painterRef.current?.clear();
+    if (queryTimerRef.current) clearTimeout(queryTimerRef.current);
+    setSearchQuery('');
+    searchIndexRef.current?.setQuery('');
+  }
+
+  const chapterElement = (chapter: number): HTMLElement | null => {
+    const current = bookRef.current;
+    if (!current) return null;
+    return getChapterElements(contentRef.current)[chapter - current.firstChapterIndex] ?? null;
+  };
+
+  /** The chapter or page heading a group of matches sits under. */
+  function searchLabel(chapter: number): string {
+    if (pdfHandleRef.current) return `Page ${chapter + 1}`;
+    const exact = toc ? flattenToc(toc).find((item) => item.chapterIndex === chapter && item.title.trim()) : undefined;
+    if (exact) return exact.title.trim();
+    return `${file.name.toLowerCase().endsWith('.docx') ? 'Section' : 'Chapter'} ${chapter + 1}`;
+  }
+
+  // Marks the active match in the page again: when its chapter has just been mounted (or remounted by the window manager),
+  // after a table was adapted, after a reveal. Takes the mark away if its chapter is not mounted.
+  const paintedElementRef = useRef<{ element: HTMLElement; match: unknown } | null>(null);
+  const applyHighlight = useCallback((force = false) => {
+    const match = activeMatchRef.current;
+    const painter = (painterRef.current ??= new MatchPainter());
+    if (!match) {
+      painter.clear();
+      paintedElementRef.current = null;
+      return;
+    }
+    const element = chapterElement(match.chapter);
+    // The same chapter element still carries the mark: nothing to redo (the window sliding past it is not a reason).
+    if (!force && element && paintedElementRef.current?.element === element && paintedElementRef.current.match === match) return;
+    const range = element ? locateMatch(element, match.query, match.occurrence) : null;
+    if (range && element) {
+      painter.show(range);
+      paintedElementRef.current = { element, match };
+    } else {
+      painter.clear();
+      paintedElementRef.current = null;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const reapplyHighlightRef = useRef(applyHighlight);
+  reapplyHighlightRef.current = applyHighlight;
+
+  // Goes to a match: if its chapter is mounted the reader scrolls straight to it; if not, the same jump a Contents entry makes
+  // (reopen the window at it, or for a PDF extract the page) puts the chapter on screen first, and the match is revealed once it is.
+  function goToMatch(match: SearchMatch) {
+    setSearchOpen(false);
+    const next = { chapter: match.chapter, occurrence: match.occurrence, query: searchQuery };
+    activeMatchRef.current = next;
+    pendingRevealRef.current = next;
+    setActiveMatch(next);
+    setRevealTick((tick) => tick + 1);
+    const current = bookRef.current;
+    const mounted = current && match.chapter >= current.firstChapterIndex && match.chapter < current.firstChapterIndex + current.chaptersHtml.length;
+    if (!mounted) jumpToTocItem({ id: `search:${match.chapter}`, title: '', chapterIndex: match.chapter, depth: 0, children: [] });
+  }
+
+  /** Steps to the next (+1) or previous (-1) match of the active search, wrapping at the ends. */
+  function stepMatch(direction: 1 | -1) {
+    const state = searchIndexRef.current?.state();
+    const active = activeMatchRef.current;
+    if (!state || !active || state.matches.length === 0) return;
+    const at = state.matches.findIndex((m) => m.chapter === active.chapter && m.occurrence === active.occurrence);
+    const to = at === -1 ? 0 : (at + direction + state.matches.length) % state.matches.length;
+    goToMatch(state.matches[to]);
+  }
+
+  // Reveals the match once it can be: the chapter is mounted and the reader is at its place. Scrolls it to a comfortable place
+  // (a third of the way down the screen), marks it, and saves that as the reading position.
+  useEffect(() => {
+    const pending = pendingRevealRef.current;
+    if (!pending || !contentRevealed || !book) return;
+    const element = chapterElement(pending.chapter);
+    if (!element) return; // not mounted yet: this runs again when the window changes
+    pendingRevealRef.current = null;
+    const range = locateMatch(element, pending.query, pending.occurrence);
+    if (!range) {
+      painterRef.current?.clear();
+      return;
+    }
+    (painterRef.current ??= new MatchPainter()).show(range);
+    paintedElementRef.current = { element, match: activeMatchRef.current };
+    // Where the match is on the screen: its own rectangle, or (where a Range cannot say) that of the element it is in.
+    const matchTop = () => (typeof range.getBoundingClientRect === 'function' ? range : (range.startContainer.parentElement ?? element)).getBoundingClientRect().top;
+    const target = () => matchTop() + window.scrollY - window.innerHeight * 0.3;
+    window.scrollTo({ top: Math.max(0, target()), left: 0, behavior: 'instant' });
+    setNavVisible(false);
+    let cancelled = false;
+    void (async () => {
+      await nextFrames(2);
+      if (cancelled) return;
+      // Late layout (a picture, a table adapting) may have moved it: once more.
+      const second = target();
+      if (Math.abs(second - window.scrollY) > 2) window.scrollTo({ top: Math.max(0, second), left: 0, behavior: 'instant' });
+      painterRef.current?.refresh();
+      flushFresh();
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // nextFrames/flushFresh are stable in behavior.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revealTick, book, contentRevealed]);
+
+  // Keeps the mark on the match through everything that changes the page under it: a chapter coming and going, and (below) tables adapting.
+  useEffect(() => {
+    activeMatchRef.current = activeMatch;
+    if (!activeMatch || pendingRevealRef.current) return;
+    applyHighlight();
+  }, [activeMatch, book, applyHighlight]);
 
   // --- PDF-specific: scanned pages are rasterized while they are near the screen ---
   // Each mounted page registers its placeholder with the loader (ChapterSection) and lets go of it when it unmounts. Rendering
@@ -772,6 +1011,7 @@ export default function ReaderScreen({ file, onBack, overlayCloseRef }: ReaderSc
     const measured = measureAnchor();
     setTocView({ chapterIndex: measured?.anchor.chapterIndex ?? 0, progress: measured?.progressFraction ?? progressFractionRef.current });
     setShowSettings(false);
+    setSearchOpen(false);
     setTocOpen(true);
   }
 
@@ -894,6 +1134,8 @@ export default function ReaderScreen({ file, onBack, overlayCloseRef }: ReaderSc
   preserveViewRef.current = (work) => {
     if (!revealedRef.current) work();
     else preserveAnchorDuring(() => getChapterElements(contentRef.current), work);
+    // Adapting a table may rebuild the text nodes of a match inside it: mark it again.
+    if (activeMatchRef.current) requestAnimationFrame(() => reapplyHighlightRef.current(true));
   };
 
   // Waits for the fonts the new layout uses, so it is measured with the real
@@ -993,6 +1235,7 @@ export default function ReaderScreen({ file, onBack, overlayCloseRef }: ReaderSc
   const closeTopOverlay = useCallback(() => {
     setLightbox(null);
     setTocOpen(false);
+    setSearchOpen(false);
   }, []);
   // The pictures a full-screen viewer is showing are held in the store while it is open (and the mounted chapters are
   // left alone, see maintainWindow), so unmounting the chapter they came from can never pull one out from under it.
@@ -1002,7 +1245,7 @@ export default function ReaderScreen({ file, onBack, overlayCloseRef }: ReaderSc
     const srcs = lightbox.kind === 'image' ? [lightbox.src] : Array.from(lightbox.node.querySelectorAll('img')).map((img) => img.getAttribute('src') ?? '');
     return store.hold(srcs);
   }, [lightbox]);
-  const overlayOpen = lightbox !== null || tocOpen;
+  const overlayOpen = lightbox !== null || tocOpen || searchOpen;
   useEffect(() => {
     if (!overlayOpen || !overlayCloseRef) return;
     overlayCloseRef.current = closeTopOverlay;
@@ -1172,6 +1415,14 @@ export default function ReaderScreen({ file, onBack, overlayCloseRef }: ReaderSc
         </button>
         <span className="reader-title">{book?.title ?? file.name}</span>
         <div className="reader-actions">
+          {contentRevealed && book && searchable && (
+            <button className="icon-button" onClick={openSearch} aria-label="Search in this book">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+                <circle cx="10.5" cy="10.5" r="6.5" />
+                <path d="M15.5 15.5 21 21" />
+              </svg>
+            </button>
+          )}
           {hasToc && (
             <button className="icon-button" onClick={openToc} aria-label="Contents">
               &#9776;
@@ -1342,6 +1593,45 @@ export default function ReaderScreen({ file, onBack, overlayCloseRef }: ReaderSc
           onSelect={jumpToTocItem}
           onClose={closeToc}
         />
+      )}
+
+      {searchOpen && searchState && (
+        <SearchSheet
+          query={searchQuery}
+          state={searchState}
+          labelFor={searchLabel}
+          unit={pdfLoader ? 'pages' : 'chapters'}
+          onQueryChange={changeSearchQuery}
+          onSelect={(match) => goToMatch(match)}
+          onClose={() => setSearchOpen(false)}
+          themeStyle={{ background: themeColors.background, color: themeColors.text }}
+        />
+      )}
+
+      {activeMatch && !searchOpen && searchState && searchState.matches.length > 0 && (
+        <div className="search-nav" role="group" aria-label="Search matches" style={{ background: themeColors.background, color: themeColors.text }}>
+          <button type="button" aria-label="Previous match" onClick={() => stepMatch(-1)}>
+            &#8249;
+          </button>
+          <span className="search-nav-count" role="status">
+            {(() => {
+              const at = searchState.matches.findIndex((m) => m.chapter === activeMatch.chapter && m.occurrence === activeMatch.occurrence);
+              return `${at + 1} of ${searchState.capped ? `${searchState.matches.length}+` : searchState.matches.length}`;
+            })()}
+          </span>
+          <button type="button" aria-label="Next match" onClick={() => stepMatch(1)}>
+            &#8250;
+          </button>
+          <button type="button" aria-label="Edit search" onClick={() => setSearchOpen(true)}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+              <circle cx="10.5" cy="10.5" r="6.5" />
+              <path d="M15.5 15.5 21 21" />
+            </svg>
+          </button>
+          <button type="button" aria-label="Clear search" onClick={endSearch}>
+            &times;
+          </button>
+        </div>
       )}
 
       {lightbox?.kind === 'table' && (

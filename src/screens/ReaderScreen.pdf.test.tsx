@@ -33,7 +33,9 @@ const H = 2000;
 const VH = 800;
 
 const fake = vi.hoisted(() => ({
+  /** Pages the READER asked for (the background search index asks at a lower priority, and is counted in `indexed`). */
   loaded: [] as number[],
+  indexed: [] as number[],
   scanned: false,
   /** Pages whose extraction waits for release(). */
   gate: new Map<number, Promise<void>>(),
@@ -53,8 +55,8 @@ vi.mock('../lib/pdf', () => ({
   openPdf: async () => ({
     title: 'Long PDF',
     numPages: PAGES,
-    loadPage: async (index: number) => {
-      fake.loaded.push(index);
+    loadPage: async (index: number, priority = 0) => {
+      (priority < 0 ? fake.indexed : fake.loaded).push(index);
       const gate = fake.gate.get(index);
       if (gate) await gate;
       return pageHtml(index);
@@ -136,6 +138,7 @@ beforeEach(() => {
   store.clear();
   scrollY = 0;
   fake.loaded.length = 0;
+  fake.indexed.length = 0;
   fake.scanned = false;
   fake.gate.clear();
   fake.destroyed = 0;

@@ -251,12 +251,23 @@ export async function openDocx(bytes: ArrayBuffer, fallbackTitle: string, option
     }
   }
 
+  async function loadChapterForSearch(index: number): Promise<string> {
+    const slice = chapters[index];
+    if (slice === undefined) throw new RangeError(`No chapter ${index} (this document has ${chapters.length})`);
+    const noImages = async () => null;
+    const noInline = () => {
+      throw new Error('inline images are not resolved for search');
+    };
+    return sanitizeChapterHtml(slice.html, '', noImages, noInline, undefined, true);
+  }
+
   const tocItems = structure.toc.length > 0 ? structure.toc : fallbackToc(chapters.length);
 
   return {
     title,
     chapterCount: chapters.length,
     loadChapter,
+    loadChapterForSearch,
     toc: async () => tocItems,
     chapterWeights: chapters.map((chapter) => Math.max(1, chapter.html.length)),
     resolveLink: (anchorId) => {
