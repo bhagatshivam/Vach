@@ -141,7 +141,6 @@ async function openPage(viewport = { width: 360, height: 800 }, { cpu = CPU, ins
 }
 const SEPIA = { theme: 'sepia' };
 const reader = (page, file, settings = SEPIA) => page.evaluate(([f, s]) => window.frame.show('reader', s, null, undefined, f), [file, settings]);
-const mounted = (page) => page.evaluate(() => window.frame.screen().mounted);
 const waitContent = async (page, ms = 60000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await page.evaluate(() => Boolean(document.querySelector('.reader-content:not(.pre-reveal) .chapter')))) return true; await sleep(100); } return false; };
 const marks = (page) => page.evaluate(() => Array.from(document.querySelectorAll('.reader-content .chapter')).map((c) => /(Alpha|Bravo|MARK_)\s*\d*/.exec(c.textContent ?? '')?.[0] ?? '?').slice(0, 3));
 
@@ -299,13 +298,12 @@ if (only.includes('guard')) {
   console.log(`--- global error guard (${stamp()})`);
   {
     // a library whose scan throws: the screen says so in words and is usable
-    const { page, errors } = await openPage();
+    const { page } = await openPage();
     await page.evaluate(() => { window.__scanFails = true; window.__libraryFiles = []; });
     await page.evaluate(() => window.frame.show('library-books', { theme: 'sepia' }, null)).catch(() => {});
     await sleep(1500);
     const text = await page.evaluate(() => document.body.innerText.slice(0, 300));
     record('guard: a library that cannot be read says so in words (not blank)', text.trim().length > 20, JSON.stringify(text.slice(0, 120)));
-    void errors;
     await page.close();
   }
   {
