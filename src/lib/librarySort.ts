@@ -9,8 +9,13 @@ function isSortMode(value: unknown): value is SortMode {
 }
 
 export async function loadSortMode(): Promise<SortMode> {
-  const { value } = await Preferences.get({ key: SORT_MODE_KEY });
-  return isSortMode(value) ? value : DEFAULT_SORT_MODE;
+  try {
+    const { value } = await Preferences.get({ key: SORT_MODE_KEY });
+    return isSortMode(value) ? value : DEFAULT_SORT_MODE;
+  } catch (err) {
+    console.error('[librarySort] could not read the saved sort order', err);
+    return DEFAULT_SORT_MODE;
+  }
 }
 
 export async function saveSortMode(mode: SortMode): Promise<void> {

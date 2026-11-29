@@ -319,13 +319,17 @@ if (only.includes('guard')) {
     await page.close();
   }
   {
-    // a render error anywhere (not only in the reader): a plain message and a way back, not a blank page
+    // a render error anywhere (not only in the reader): a plain message and a way back, not a white screen
     const { page } = await openPage();
-    await page.evaluate(() => window.frame.show('library-books', { theme: 'sepia' }, null));
-    const crashed = await page.evaluate(() => { try { window.dispatchEvent(new CustomEvent('vach-test-crash')); return true; } catch { return false; } });
-    await sleep(800);
+    await page.evaluate(() => window.h.mountBomb());
+    await sleep(300);
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('vach-test-crash')));
+    await sleep(500);
     const screenText = await page.evaluate(() => document.body.innerText.slice(0, 300));
-    record('guard: a render error shows a plain message with a way back (not a white screen)', crashed && /something went wrong/i.test(screenText) && Boolean(await page.$('button')), JSON.stringify(screenText.slice(0, 100)));
+    record('guard: a render error shows a plain message with a way back (not a white screen)', /something went wrong/i.test(screenText) && Boolean(await page.$('button')), JSON.stringify(screenText.slice(0, 100)));
+    await page.click('button');
+    await sleep(500);
+    record('guard: ...and the button starts the screen again', (await page.evaluate(() => document.body.innerText)).includes('the library is showing'));
     await page.close();
   }
 }

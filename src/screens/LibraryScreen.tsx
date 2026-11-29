@@ -115,7 +115,8 @@ export default function LibraryScreen({ onOpenBook, sheetCloseRef }: LibraryScre
     // Resolves immediately from the shared cache if the reader already
     // loaded it this session (e.g. returning from a book just read) - no
     // extra Preferences round trip in that case, per the "no re-read" design.
-    ensureIndexLoaded().then(() => setProgressTick((t) => t + 1));
+    // If the saved progress cannot be read the Library still opens (without progress bars); the next read retries.
+    ensureIndexLoaded().then(() => setProgressTick((t) => t + 1), (err) => console.error('[LibraryScreen] saved progress unreadable', err));
   }, []);
 
   function handleSortModeChange(mode: SortMode) {

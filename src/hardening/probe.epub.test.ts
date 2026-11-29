@@ -53,7 +53,7 @@ describe('probe: EPUB containers', () => {
       ['no nav and no ncx', async () => open(await epubBytes({ nav: null }))],
       ['nav is garbage', async () => open(await epubBytes({ nav: '<nav><ol><li><a href="#"' }))],
       ['TOC with duplicate and circular targets', async () => open(await epubBytes({ chapters: { 'c0.xhtml': '<p>a</p>', 'c1.xhtml': '<p>b</p>' }, nav: navFor([['c0.xhtml', 'A'], ['c0.xhtml', 'A again'], ['c1.xhtml#x', 'B'], ['c0.xhtml#', 'loop'], ['nav.xhtml', 'self']]) }))],
-      ['TOC 50,000 entries', async () => { const names = ['c0.xhtml']; return open(await epubBytes({ nav: navFor(Array.from({ length: 50000 }, (_, i) => ['c0.xhtml#' + i, 'T' + i] as [string, string])) })); }],
+      ['TOC 50,000 entries', async () => { return open(await epubBytes({ nav: navFor(Array.from({ length: 50000 }, (_, i) => ['c0.xhtml#' + i, 'T' + i] as [string, string])) })); }],
       ['TOC nested 5,000 levels', async () => { const deep = '<ol><li><a href="c0.xhtml">x</a>'.repeat(5000) + '</li></ol>'.repeat(5000); return open(await epubBytes({ nav: `<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc">${deep}</nav></body></html>` })); }],
       ['book title 1 MB', async () => open(await epubBytes({ title: 'T'.repeat(1024 * 1024) }))],
       ['empty chapter', async () => open(await epubBytes({ chapters: { 'c0.xhtml': '' } }))],
