@@ -22,6 +22,7 @@ export interface PdfBook extends EpubBook {
 
 export function pdfAsBook(handle: PdfHandle): PdfBook {
   const images = new ImageStore();
+  handle.attachImageStore?.(images);
   return {
     title: handle.title,
     chapterCount: handle.numPages,

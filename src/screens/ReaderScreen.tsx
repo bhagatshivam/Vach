@@ -417,6 +417,9 @@ export default function ReaderScreen({ file, onBack, overlayCloseRef }: ReaderSc
           loader.pause();
           pageLoaderRef.current = loader;
           setPdfLoader(loader);
+          // Pictures placed in the text of a page (M2b) go through the same store, downscale, hold and lightbox as an EPUB's.
+          imageControllerLocal = new ImageController(opened.epub.images);
+          setImageController(imageControllerLocal);
         } else if (opened.epub) {
           // Pictures near the screen are downscaled in the background; this
           // book's blob: URLs are revoked when it closes (see the cleanup).
@@ -675,7 +678,10 @@ export default function ReaderScreen({ file, onBack, overlayCloseRef }: ReaderSc
     pendingRevealRef.current = null;
     const range = locateMatch(element, pending.query, pending.occurrence);
     if (!range) {
+      // Nothing to mark: the page has no text to find it in (a page shown rasterized, M2b's fallback). Still take the reader to the page.
       painterRef.current?.clear();
+      window.scrollTo({ top: Math.max(0, element.getBoundingClientRect().top + window.scrollY), left: 0, behavior: 'instant' });
+      setNavVisible(false);
       return;
     }
     (painterRef.current ??= new MatchPainter()).show(range);
