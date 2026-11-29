@@ -74,3 +74,43 @@ the fake bridge and the CPU slowed 4x for everything that needs a real HTML pars
 - **H-18** (20,000-row table / 100,000-row Word table are slow): bounded by the size caps, cancellable, and not something a real book contains. A table virtualizer would be a feature.
 - A PDF page that is already running cannot be preempted (pdf.js worker): H-03 only stops waiting for it.
 - Native fixes (H-14, H-15, H-16) cannot be compiled or run in this environment: they are small and written to the same APIs the file already uses; they need the phone (and CI compiling the APK).
+
+---
+
+## Status after the fixes
+
+Every fix is its own small commit with a regression test (`src/hardening/*.test.*`); the tests were written first and fail without the fix (the three Vitest
+files that import the new modules cannot even load without it). Re-attacked afterwards with the same Chromium harness.
+
+| # | Status | Commit | Regression test | After |
+|---|---|---|---|---|
+| H-01 | **fixed** | `c081657`, `28a24ab` | `parsers.test.ts` (nesting guard, flatten, ReDoS-proof guard, hostile chapter beside good ones) | 100,000 nested spans: 27 s -> **12 ms**; 200,000 unclosed `<b>`: no end -> **6 ms**; the chapter nested 100,000 deep opens in **0.6 s** (was 134 s) |
+| H-02 | **fixed** | `0223d89` | `docxBomb.test.ts` | a 41 MB part is refused in under a second with "unpacks to far more than Vach can safely open" (was 5 GB of memory for 120 MB) |
+| H-03 | **fixed** (the page; not the worker) | `0223d89` | `pdfTimeout.test.ts` | the first page of the hostile PDF now shows and the hostile page says it could not be loaded. The pdf.js worker cannot be preempted: pages behind a page that is truly stuck wait for it (measured, `INFO` line in the harness) |
+| H-04 | **fixed** | `9721156` | `library.test.tsx` | 50,000 files: 56 s -> **1.4 s** (300 rows and a "showing the first 300 of N" line); searching still covers all 50,000 (35 ms) |
+| H-05 | **fixed** | `81a0221` | `state.test.ts` | a failed first read is retried by the next call |
+| H-06 | **fixed** | `81a0221` | `state.test.ts` | settings, sort mode and progress that cannot be read fall back; the Library opens |
+| H-07 | **fixed** | `81a0221` | `guard.test.tsx`; Chromium "guard" | a render error shows "Something went wrong." with a button that restarts from the Library; an unhandled rejection shows a dismissible notice |
+| H-08 | **fixed** | `c081657` | `parsers.test.ts` | "This PDF looks damaged...", "This file is not a readable EPUB..." |
+| H-09 | **fixed** | `c081657` | `parsers.test.ts` | UTF-16 (BOM), ISO-8859-1 / windows-1252 declared, meta charset |
+| H-10 | **fixed** | `c081657` | `parsers.test.ts` | a picture over 120 megapixels is left out; its chapter keeps its text |
+| H-11 | **fixed** | `c081657` | `xss.test.ts`, `parsers.test.ts` | the XSS corpus is 90/90 (was 88/90) |
+| H-12 | **fixed** | `81a0221` | `state.test.ts` | null-prototype index |
+| H-13 | **fixed** | `9721156` | `library.test.tsx` | two picks / a pick and a remove at once both survive; the same file twice is one source |
+| H-14 | **fixed, not compiled here** | `9721156` | none possible (Kotlin) | needs CI to compile the APK and the phone |
+| H-15 | **fixed, not compiled here** | `9721156` | none possible (Kotlin) | one query per directory, own thread, depth 24 / 250,000 entries; needs the phone with a big folder |
+| H-16 | **fixed** (JS tested, Kotlin not compiled here) | `9721156` | `library.test.tsx` | the Library says "Not added: ..." |
+| H-17 | **not fixed** | | | see above |
+| H-18 | **not fixed** | | | measured again: opening a 20,000-row table takes ~10 s and 20 jumps of 2,000 px ~21 s on the throttled CPU; unchanged |
+
+Also added, without a finding: `bridge.test.ts` (hostile arguments, deleted / truncated / zero-byte files, garbage from the native side, aborts, 50 concurrent reads: 20 tests),
+`migration.test.ts` (10 tests against `fixtures/v1.9.0.json`, which is what the v1.9.0 tag's own storage code wrote: book keys unchanged, positions without `anchorVersion`, the progress
+index, settings, sort mode, sources, the old single-folder key, saving on top of old data, a replaced, shorter or newer book) and `xss.test.ts` (90 vectors).
+
+### New behaviour a user can see (all of it replaces a failure)
+
+- A chapter nested absurdly deep is shown as plain text instead of freezing the app. A picture over 120 megapixels is not shown. A Word document that unpacks to more than 40 MB per part, 300 MB in
+  all or 20,000 entries is refused with a sentence. A PDF page that takes more than 15 s reads "[This page could not be loaded]".
+- The Library shows the first 300 matches of a very large library and says so; the count is of all of them.
+- "Not added: ..." after a pick the phone would not keep access to or that is not a .pdf, .epub or .docx.
+- A small dismissible notice for an error nobody caught, and a plain message with "Back to library" if a screen fails to render.
