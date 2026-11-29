@@ -204,7 +204,7 @@ if (only.includes('heavy')) {
   }
   {
     // a PDF with one hostile page between two fine ones: the reader says so on that page and the others load
-    const { page, errors } = await openPage();
+    const { page } = await openPage();
     await Promise.race([reader(page, 'hostile.pdf'), sleep(120000)]);
     const ok = await waitContent(page, 60000);
     record('heavy: a PDF whose second page hangs the extractor - the first page shows', ok);
