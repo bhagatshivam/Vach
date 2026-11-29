@@ -29,6 +29,12 @@ interface LibraryScreenProps {
 // whole library on every keystroke.
 const SEARCH_DEBOUNCE_MS = 120;
 
+/**
+ * The most rows the list renders. Every book is still searched and sorted, but 50,000 rows took 56 s to put on screen on a mid-range phone's CPU
+ * (the list is not windowed), so only the first of them are shown and a line says so: search narrows the list to what the reader wants.
+ */
+export const MAX_RENDERED_BOOKS = 300;
+
 const PERMISSION_REASON_TEXT: Record<FailedSourceInfo['reason'], string> = {
   'permission-revoked': 'permission was revoked',
   'scan-failed': "couldn't be read",
@@ -205,8 +211,10 @@ export default function LibraryScreen({ onOpenBook, sheetCloseRef }: LibraryScre
     console.log('[LibraryScreen] handleAddFiles: button tapped');
     setError(null);
     try {
-      await addFileSources();
+      const problem = await addFileSources();
       await loadLibrary();
+      // Picks that could not be added are said, not silently dropped.
+      if (problem) setError(problem);
     } catch (err) {
       reportPickerFailure('handleAddFiles', err);
     }
@@ -351,13 +359,19 @@ export default function LibraryScreen({ onOpenBook, sheetCloseRef }: LibraryScre
               </div>
             </div>
 
+            {visibleFiles.length > MAX_RENDERED_BOOKS && (
+              <p className="empty" role="status" data-testid="list-truncated">
+                Showing the first {MAX_RENDERED_BOOKS} of {visibleFiles.length.toLocaleString('en-US')} books. Search to narrow the list.
+              </p>
+            )}
+
             {visibleFiles.length === 0 && !scanning ? (
               <p className="empty">
                 {debouncedQuery ? <>No books match &quot;{debouncedQuery}&quot;.</> : 'No .pdf, .epub or .docx files found in the added sources.'}
               </p>
             ) : (
               <ul className="book-list">
-                {visibleFiles.map(({ file, title, progressFraction }) => (
+                {visibleFiles.slice(0, MAX_RENDERED_BOOKS).map(({ file, title, progressFraction }) => (
                   <BookRow key={file.uri} file={file} title={title} progressFraction={progressFraction} onOpen={() => onOpenBook(file)} />
                 ))}
               </ul>
