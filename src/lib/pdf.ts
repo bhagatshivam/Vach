@@ -569,16 +569,38 @@ export interface PdfPage {
  * has. pdf.js's per-page caches are released as soon as the page has been read - independent of, and ahead of, any later
  * on-demand rasterization of a raster page, which re-fetches the page proxy itself.
  */
-async function extractPage(doc: PDFDocumentProxy, pageIndex: number, images: PageImageContext | null = null): Promise<PdfPage> {
-  let page: PDFPageProxy | null = null;
+/**
+ * How long one page may take. A hostile (or merely monstrous) page can keep pdf.js busy for minutes, and pages are extracted one at a
+ * time: without this the book never opened, not even its good first page. After this the page is the error placeholder and the next one goes on
+ * (pdf.js's worker cannot be preempted, so a page that is truly stuck can still slow the ones behind it).
+ */
+export const PAGE_EXTRACTION_TIMEOUT_MS = 15_000;
+
+export async function extractPage(doc: PDFDocumentProxy, pageIndex: number, images: PageImageContext | null = null, timeoutMs = PAGE_EXTRACTION_TIMEOUT_MS): Promise<PdfPage> {
+  const held: { page: PDFPageProxy | null } = { page: null };
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    page = await doc.getPage(pageIndex + 1);
-    return await classifyAndRenderPage(page, pageIndex + 1, images);
+    // Asking the worker for the page is timed too: a busy worker does not answer that either.
+    const read = doc.getPage(pageIndex + 1).then((got) => {
+      held.page = got;
+      return classifyAndRenderPage(got, pageIndex + 1, images);
+    });
+    read.catch(() => {}); // if it loses the race it may still fail later; nobody is waiting for it then
+    const timedOut = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), timeoutMs);
+    });
+    const result = await Promise.race([read, timedOut]);
+    if (result === null) {
+      console.error('[pdf] page', pageIndex + 1, 'took more than', timeoutMs, 'ms; showing it as unreadable and moving on');
+      return { html: PAGE_ERROR_HTML, pageKind: 'text' };
+    }
+    return result;
   } catch (err) {
     console.error('[pdf] failed to parse page', pageIndex + 1, err);
     return { html: PAGE_ERROR_HTML, pageKind: 'text' };
   } finally {
-    page?.cleanup();
+    clearTimeout(timer);
+    held.page?.cleanup();
   }
 }
 

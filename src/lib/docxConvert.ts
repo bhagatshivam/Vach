@@ -17,6 +17,63 @@ const RENDERABLE_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/jpg', 
 const OLE_MAGIC = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
 
 /** Checks the first bytes before spending any time on the file. Throws a DocxError for what it can name. */
+// A .docx is a zip, and a zip says nothing reliable about how big it is: a few hundred KB can unpack to gigabytes (mammoth then held 5 GB for a 120 MB
+// document.xml). Every entry is therefore counted as it really inflates - never trusting the header, never keeping the bytes - before anything is converted.
+export const DOCX_MAX_ENTRIES = 20_000;
+/** One part (document.xml, a picture, ...) may unpack to at most this much. A 500,000-word novel's document.xml is about 12 MB. */
+export const DOCX_MAX_PART_BYTES = 40 * 1024 * 1024;
+/** All the parts together. */
+export const DOCX_MAX_TOTAL_BYTES = 300 * 1024 * 1024;
+
+interface ZipStream {
+  on(event: 'data', handler: (chunk: Uint8Array) => void): ZipStream;
+  on(event: 'error', handler: (error: Error) => void): ZipStream;
+  on(event: 'end', handler: () => void): ZipStream;
+  pause(): void;
+  resume(): void;
+}
+
+/** Inflates one entry only to count its real size; stops (and rejects) the moment `max` is crossed. */
+function countInflated(entry: JSZip.JSZipObject, max: number): Promise<number> {
+  return new Promise((resolve, reject) => {
+    let total = 0;
+    let settled = false;
+    const stream = (entry as unknown as { internalStream: (type: 'uint8array') => ZipStream }).internalStream('uint8array');
+    stream
+      .on('data', (chunk) => {
+        if (settled) return;
+        total += chunk.length;
+        if (total > max) {
+          settled = true;
+          stream.pause();
+          reject(new DocxError('too-large'));
+        }
+      })
+      .on('error', () => {
+        if (settled) return;
+        settled = true;
+        reject(new DocxError('corrupt'));
+      })
+      .on('end', () => {
+        if (settled) return;
+        settled = true;
+        resolve(total);
+      });
+    stream.resume();
+  });
+}
+
+/** Refuses a document that unpacks to more than the limits, by counting what really comes out of every entry. */
+export async function checkDocxArchive(zip: JSZip): Promise<void> {
+  const entries = Object.values(zip.files).filter((entry) => !entry.dir);
+  if (entries.length > DOCX_MAX_ENTRIES) throw new DocxError('too-large');
+  let total = 0;
+  for (const entry of entries) {
+    total += await countInflated(entry, Math.min(DOCX_MAX_PART_BYTES, DOCX_MAX_TOTAL_BYTES - total));
+    if (total > DOCX_MAX_TOTAL_BYTES) throw new DocxError('too-large');
+  }
+}
+
 export function checkDocxHeader(bytes: Uint8Array): void {
   if (bytes.length < 4) throw new DocxError('corrupt');
   // An encrypted .docx is not a ZIP at all but an OLE compound file; so is a legacy binary .doc.
@@ -73,6 +130,7 @@ export async function convertDocx(input: ArrayBuffer): Promise<DocxConversion> {
     throw new DocxError('corrupt');
   }
   if (!zip.file('word/document.xml')) throw new DocxError('not-docx');
+  await checkDocxArchive(zip);
 
   let title: string | null = null;
   try {
