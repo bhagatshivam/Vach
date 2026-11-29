@@ -23,6 +23,7 @@ execFileSync('python3', [join(here, 'm2b/gen_reportlab.py'), out], { stdio: 'inh
 execFileSync('python3', [join(here, 'm2b/gen_reportlab_extra.py'), out], { stdio: 'inherit' });
 execFileSync('python3', [join(here, 'm2b/gen_reportlab_long.py'), out], { stdio: 'inherit' });
 execFileSync('python3', [join(here, 'm2b/gen_reportlab_textbook.py'), out], { stdio: 'inherit' });
+execFileSync('python3', [join(here, 'm2b/gen_reportlab_logo.py'), out], { stdio: 'inherit' });
 
 const LOREM = 'The caravan reached the ridge at dusk, and from there the whole valley lay open beneath them: the river, the long road, the lamps of the town coming on one by one. ';
 const P = (tag, n = 3) => `<p>${tag}: ${LOREM.repeat(n)}</p>`;
@@ -90,10 +91,10 @@ const chromiumExtra = [
   ['table-with-image', 'fallback', `${P('EG1', 1)}<table style="width:100%;border-collapse:collapse"><tr><td style="width:170px;vertical-align:top"><img src="img/fig2.png" style="width:160px"></td><td>${P('EG2', 3)}</td></tr></table>${P('EG3', 1)}`, ['EG1', 'EG2', 'EG3'], ['fig2']],
   ['header-logo', 'fallback', `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><span style="font:12px sans-serif">EH0 Annual report</span><img src="img/fig7.png" style="width:90px;height:45px;object-fit:fill"></div>${P('EH1')}${P('EH2')}`, ['EH0', 'EH1', 'EH2'], ['fig7']],
   ['tall-figure', 'place', `${P('EI1', 2)}<img src="img/fig6.png" style="width:300px;height:560px;object-fit:fill;display:block;margin:10px auto">${P('EI2', 2)}`, ['EI1', 'FIG:fig6', 'EI2'], ['fig6']],
-  ['caption-beside', 'fallback', `${P('EJ1', 1)}<div style="display:flex;gap:16px;align-items:center"><img src="img/fig1.png" style="width:220px"><span>EJcap: Figure 5. The caption is beside the picture, as in a narrow textbook margin.</span></div>${P('EJ2', 2)}`, ['EJ1', 'EJcap', 'EJ2'], ['fig1']],
-  ['footnotes', 'place', `${P('EK1')}${fig('fig2', 300)}${P('EK2', 2)}<div style="position:absolute;left:20mm;right:20mm;bottom:25mm;border-top:1px solid #000;padding-top:4px;font-size:9px">EK3 1 A footnote at the foot of the page.<br>EK4 2 Another footnote.</div>`, ['EK1', 'FIG:fig2', 'EK2', 'EK3', 'EK4'], ['fig2']],
+  ['caption-beside', 'fallback', `${P('EJ1', 1)}<div style="display:flex;gap:16px;align-items:center"><img src="img/fig9.png" style="width:220px"><span>EJcap: Figure 5. The caption is beside the picture, as in a narrow textbook margin.</span></div>${P('EJ2', 2)}`, ['EJ1', 'EJcap', 'EJ2'], ['fig1']],
+  ['footnotes', 'place', `${P('EK1')}${fig('fig12', 300)}${P('EK2', 2)}<div style="position:absolute;left:20mm;right:20mm;bottom:25mm;border-top:1px solid #000;padding-top:4px;font-size:9px">EK3 1 A footnote at the foot of the page.<br>EK4 2 Another footnote.</div>`, ['EK1', 'FIG:fig12', 'EK2', 'EK3', 'EK4'], ['fig12']],
   ['sidebar-box', 'place', `<h2 style="margin:0 0 8px">EL0 Chapter 5</h2>${P('EL1', 2)}<div style="background:#e6eef8;border:1px solid #89a;padding:8px;margin:8px 0"><b>ELbox Key idea:</b> a shaded box with words in it.</div>${fig('fig11a', 340)}<p>ELcap: Figure 5.1 Something drawn.</p>${P('EL2', 2)}<ol><li>EL3 one</li><li>EL4 two</li></ol>`, ['EL0', 'EL1', 'ELbox', 'FIG:fig11a', 'ELcap', 'EL2', 'EL3', 'EL4'], ['fig11a']],
-  ['stacked-captions', 'place', `${P('EM1', 2)}<figure style="margin:8px auto;width:300px;text-align:center">${fig('fig1', 300, 'margin:0')}<figcaption>EMa Figure A.</figcaption></figure><figure style="margin:8px auto;width:300px;text-align:center">${fig('fig2', 300, 'margin:0')}<figcaption>EMb Figure B.</figcaption></figure>${P('EM2', 2)}`, ['EM1', 'FIG:fig1', 'EMa', 'FIG:fig2', 'EMb', 'EM2'], ['fig1', 'fig2']],
+  ['stacked-captions', 'place', `${P('EM1', 2)}<figure style="margin:8px auto;width:300px;text-align:center">${fig('fig10', 300, 'margin:0')}<figcaption>EMa Figure A.</figcaption></figure><figure style="margin:8px auto;width:300px;text-align:center">${fig('fig13', 300, 'margin:0')}<figcaption>EMb Figure B.</figcaption></figure>${P('EM2', 2)}`, ['EM1', 'FIG:fig10', 'EMa', 'FIG:fig13', 'EMb', 'EM2'], ['fig10', 'fig13']],
 ];
 const extraHtml = `<!doctype html><html><head><meta charset="utf-8"><style>
  body{margin:0;font:11pt/1.4 'Times New Roman',serif} section{box-sizing:border-box;width:210mm;height:296mm;padding:20mm;page-break-after:always;position:relative;overflow:hidden}
@@ -111,7 +112,7 @@ writeFileSync(join(out, 'extra-chromium.json'), JSON.stringify({ file: 'extra-ch
 // ---- the harder LibreOffice pages ------------------------------------------------------------------------------------------------------------
 const loExtra = [
   ['wrap-right', 'fallback', `${lo('FA1', 1)}<p><img src="img/fig1.png" width="200" height="133" align="right" hspace="12">FA2: ${LOREM.repeat(8)}</p>${lo('FA3', 2)}`, ['FA1', 'FA2', 'FA3'], ['fig1']],
-  ['two-stacked', 'place', `${lo('FB1', 2)}${loImg('fig2', 300, 200)}${lo('FB2', 1)}${loImg('fig1', 300, 200)}${lo('FB3', 2)}`, ['FB1', 'FIG:fig2', 'FB2', 'FIG:fig1', 'FB3'], ['fig2', 'fig1']],
+  ['two-stacked', 'place', `${lo('FB1', 2)}${loImg('fig2', 300, 200)}${lo('FB2', 1)}${loImg('fig3', 300, 200)}${lo('FB3', 2)}`, ['FB1', 'FIG:fig2', 'FB2', 'FIG:fig3', 'FB3'], ['fig2', 'fig3']],
   ['table-image', 'fallback', `${lo('FC1', 1)}<table border="1" cellpadding="6"><tr><td width="200"><img src="img/fig5.png" width="180" height="120"></td><td>FC2: ${LOREM.repeat(3)}</td></tr></table>${lo('FC3', 2)}`, ['FC1', 'FC2', 'FC3'], ['fig5']],
   ['heading-figure', 'place', `<h2>FD0 6.1 A heading</h2>${loImg('fig11b', 340, 226)}${lo('FD1', 3)}`, ['FD0', 'FIG:fig11b', 'FD1'], ['fig11b']],
   ['inline-medium', 'fallback', `<p>FE1: ${LOREM} An inline picture <img src="img/fig8.png" width="70" height="46" align="absmiddle"> in the middle of a line. ${LOREM}</p>${lo('FE2', 2)}`, ['FE1', 'FE2'], ['fig8']],

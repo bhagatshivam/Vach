@@ -30,10 +30,12 @@ try {
   process.exit(0);
 }
 const only = (process.env.ONLY ?? 'pages,cost,long,search').split(',');
+/** What a page that cannot be placed becomes: 'text' (the default: its reflowed text, as before) or 'raster' (the rasterized page). */
+const POLICY = process.env.M2B_POLICY === 'raster' ? 'raster' : 'text';
 const CPU = Number(process.env.CPU_SLOWDOWN ?? 4);
 const cache = join(repo, 'node_modules/.cache/vach-bench');
 const fixtures = join(cache, 'm2b');
-const generators = ['reportlab', 'chromium', 'libreoffice', 'extra-reportlab', 'extra-chromium', 'extra-libreoffice', 'textbook'].filter((g) => existsSync(join(fixtures, `${g}.json`)));
+const generators = ['reportlab', 'chromium', 'libreoffice', 'extra-reportlab', 'extra-chromium', 'extra-libreoffice', 'textbook', 'logo'].filter((g) => existsSync(join(fixtures, `${g}.json`)) && (!process.env.GENS || process.env.GENS.split(',').includes(g)));
 if (generators.length === 0) {
   console.log('SKIPPED: no fixtures - run node scripts/verify/gen-m2b-pdfs.mjs first.');
   process.exit(0);
@@ -63,7 +65,7 @@ for (const g of generators) {
 }
 if (existsSync(join(cache, 'pdf/text-1000.pdf'))) files.set('text-1000.pdf', readFileSync(join(cache, 'pdf/text-1000.pdf')));
 if (existsSync(join(fixtures, 'm2b-long.pdf'))) files.set('m2b-long.pdf', readFileSync(join(fixtures, 'm2b-long.pdf')));
-const COLORS = { fig1: [230, 25, 75], fig2: [60, 180, 75], fig5: [0, 130, 200], fig6: [245, 130, 48], fig7: [145, 30, 180], fig8: [240, 50, 230], fig11a: [210, 245, 60], fig11b: [0, 128, 128], photo: [200, 120, 40], alpha: [30, 144, 255], cmyk: [255, 127, 0], gray: [128, 128, 128], palette: [255, 0, 255], scan75: [245, 245, 235] };
+const COLORS = { fig3: [255, 225, 25], fig4: [170, 110, 40], fig9: [128, 0, 0], fig10: [0, 0, 160], fig12: [128, 128, 0], fig13: [250, 150, 190], fig1: [230, 25, 75], fig2: [60, 180, 75], fig5: [0, 130, 200], fig6: [245, 130, 48], fig7: [145, 30, 180], fig8: [240, 50, 230], fig11a: [210, 245, 60], fig11b: [0, 128, 128], photo: [200, 120, 40], alpha: [30, 144, 255], cmyk: [255, 127, 0], gray: [128, 128, 128], palette: [255, 0, 255], scan75: [245, 245, 235] };
 const TOLERANCE = { photo: 0.15, cmyk: 0.3, gray: 0.12 };
 
 async function serve(page) {
@@ -89,6 +91,7 @@ async function serve(page) {
 
 const browser = await chromium.launch({ args: ['--enable-precise-memory-info'] });
 const results = [];
+const perGenerator = {};
 const tally = { place: { right: 0, wrong: 0 }, fallback: { right: 0, wrong: 0 }, skip: { right: 0, wrong: 0 }, missed: 0 };
 const failures = [];
 const record = (name, ok, detail = '') => {
@@ -112,7 +115,7 @@ async function openPage(viewport, { cpu = CPU, enable = process.env.M2B_OFF !== 
   await page.addStyleTag({ content: css });
   await page.evaluate(() => Object.assign(window, { __sampleEpub: '', __sampleDocx: '' }));
   await page.addScriptTag({ content: script });
-  await page.evaluate((on) => window.m2b.enable(on), enable);
+  await page.evaluate(([on, policy]) => { window.m2b.enable(on); window.m2b.policy(policy); }, [enable, POLICY]);
   return { page, cdp, errors };
 }
 
@@ -229,18 +232,33 @@ if (only.includes('pages')) {
         const tag = `${g} p${k + 1} ${want.case} @ ${scene.name}`;
         if (!(await showPage(page, manifest, k))) {
           record(`${tag}: the page is mounted`, false, 'never came up');
-          tally[want.expect].wrong++;
+          tally[want.expect === 'either' ? 'place' : want.expect].wrong++;
           continue;
         }
         const markers = want.order.filter((t) => !t.startsWith('FIG:'));
         const info = await page.evaluate(`(${READ_PAGE})(${k + 1}, ${JSON.stringify(markers)})`);
         const expectedOrder = want.order.map((t) => (t.startsWith('FIG:') ? 'FIG' : t));
-        if (want.expect === 'skip') {
+        // the first pages of a book with a repeated logo may or may not still show it: they are judged as what they turned out to be
+        const expect = want.expect === 'either' ? (info.figureCount > 0 ? 'place' : 'fallback') : want.expect;
+        const count = (kind, ok) => {
+          tally[kind][ok ? 'right' : 'wrong']++;
+          if (scene === SCENES[0]) { const row = (perGenerator[g] ??= { placed: 0, textOnly: 0, unchanged: 0, wrong: 0 }); if (!ok) row.wrong++; else if (kind === 'place') row.placed++; else if (kind === 'fallback') row.textOnly++; else row.unchanged++; }
+        };
+        if (expect === 'skip') {
           const ok = !info.mixed && info.figureCount === 0 && arraysEqual(info.order, expectedOrder);
           record(`${tag}: no qualifying picture - the page is its text, as before`, ok, ok ? '' : `got ${JSON.stringify(info.order)} mixed=${info.mixed} figures=${info.figureCount}`);
-          tally.skip[ok ? 'right' : 'wrong']++;
-        } else if (want.expect === 'fallback' || (want.expect === 'place' && info.mixed)) {
-          const missed = want.expect === 'place';
+          count('skip', ok);
+        } else if (POLICY === 'text' && (expect === 'fallback' || (expect === 'place' && info.figureCount === 0))) {
+          // ambiguous: the page keeps the reflowed text it has always had - no picture, no rasterized page, not a scanned page, the text there to read
+          const missed = expect === 'place';
+          if (missed) tally.missed++;
+          const present = markers.every((m) => info.order.includes(m));
+          const readable = await page.evaluate((n) => { const p = document.querySelector(`.reader-content > .chapter[data-m2b-page="${n}"] p`); return p ? parseFloat(getComputedStyle(p).fontSize) : 0; }, k + 1);
+          const ok = info.figureCount === 0 && !info.mixed && !info.scanned && present && readable >= 14;
+          record(`${tag}: ${missed ? 'placement missed' : 'ambiguous'} - the page keeps its reflowed text (no picture, not rasterized, not scanned, text at ${readable}px)`, ok, ok ? '' : `figures=${info.figureCount} mixed=${info.mixed} scanned=${info.scanned} markers present=${present} order=${JSON.stringify(info.order)}`);
+          if (!missed) count('fallback', ok); else if (!ok) tally.place.wrong++;
+        } else if (expect === 'fallback' || (expect === 'place' && info.mixed)) {
+          const missed = expect === 'place';
           if (missed) tally.missed++;
           // painted: the rasterized page appears, not blank, with the picture's colour in it
           let ready = false;
@@ -268,7 +286,7 @@ if (only.includes('pages')) {
           } else colourOk = false;
           const ok = ready && colourOk && info.figureCount === 0 && info.mixed && !info.scanned;
           record(`${tag}: ${missed ? 'placement missed - clean fallback instead' : 'ambiguous'} - shown as the rasterized page, painted, picture visible, not counted as scanned`, ok, ok ? detail : `ready=${ready} mixed=${info.mixed} scanned=${info.scanned} figures=${info.figureCount} ${detail}`);
-          if (!missed) tally.fallback[ok ? 'right' : 'wrong']++;
+          if (!missed) count('fallback', ok);
           else if (!ok) tally.place.wrong++;
         } else {
           // place
@@ -305,7 +323,7 @@ if (only.includes('pages')) {
           const fresh = await page.evaluate(`(${READ_PAGE})(${k + 1}, ${JSON.stringify(markers)})`);
           const ok = orderOk && ready && painted && !overlap && inside && aspect && fresh.figureCount === want.figs.length;
           record(`${tag}: picture${fresh.figureCount > 1 ? 's' : ''} between the right blocks, painted in its own colour, clear of the text, with its aspect ratio`, ok, ok ? paintDetail.join(', ') : `order ${JSON.stringify(info.order)} want ${JSON.stringify(expectedOrder)} ready=${ready} painted=${painted} (${paintDetail.join(', ')}) overlap=${overlap} inside=${inside} aspect=${aspect} figs=${fresh.figureCount}/${want.figs.length}`);
-          tally.place[ok ? 'right' : 'wrong']++;
+          count('place', ok);
           // the lightbox on the first placed picture of each file
           if (!lightboxDone && fresh.figures.length > 0) {
             lightboxDone = true;
@@ -389,8 +407,9 @@ if (only.includes('pages')) {
     const searchSame = off.pages.every((p, i) => p.search === on.pages[i].search);
     record(`${g}: search text of every page is identical with M2b on and off (${off.pages.length} pages; pictures add and remove no text)`, searchSame);
     // saved reading positions count text blocks: identical on every page that is not rasterized; a rasterized page is one block
-    const stable = on.pages.every((p, i) => p.m2b?.outcome === 'fallback' || arraysEqual(p.blocks, off.pages[i].blocks));
-    record(`${g}: the text blocks (what saved positions are counted in) are identical on every page that is not shown rasterized`, stable);
+    const stable = on.pages.every((p, i) => (POLICY === 'raster' && p.m2b?.outcome === 'fallback') || arraysEqual(p.blocks, off.pages[i].blocks));
+    record(`${g}: the text blocks (what saved positions are counted in) are identical on every page${POLICY === 'raster' ? ' that is not shown rasterized' : ''}`, stable);
+    if (POLICY === 'text') record(`${g}: a page that cannot be placed is byte for byte the page it was before M2b`, on.pages.every((p, i) => p.m2b?.outcome !== 'fallback' || p.html === off.pages[i].html));
     const fallbackPages = on.pages.filter((p) => p.m2b?.outcome === 'fallback').length;
     const placed = on.pages.filter((p) => p.m2b?.outcome === 'placed').length;
     const figures = on.pages.reduce((n, p) => n + (p.m2b?.outcome === 'placed' ? p.m2b.figures : 0), 0);
@@ -505,23 +524,30 @@ if (only.includes('search')) {
   record('...and the match is highlighted on the page, painted', (await yellow()) > 200);
   await page.evaluate(() => document.querySelector('button[aria-label="Clear search"]').click());
   await sleep(400);
-  // a text page that fell back (RE3 is on page 5, a two-column page shown rasterized): found in the index, the page is reached, no highlight on a picture, no error
+  // a page that could not be placed (RE3 is on page 5, a two-column page): with the default policy it is the text it always was, so the word is
+  // found and highlighted like any other; with the raster policy it is found and the reader is taken to the picture of the page
   n = await find('RE3');
-  record('search finds a word on a page that is shown rasterized (the index has its text as before)', n === 1, `${n} results`);
+  record(`search finds a word on a page that could not be placed (${POLICY === 'text' ? 'its text as before' : 'the index has its text as before'})`, n === 1, `${n} results`);
   await page.evaluate(() => document.querySelector('.search-result').click());
   await page.waitForSelector('.search-nav', { timeout: 20000 });
   await sleep(2500);
-  const landed = await page.evaluate(() => { const fig = document.querySelector('figure.pdf-page-mixed'); if (!fig) return null; const r = fig.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, vh: innerHeight, id: fig.id }; });
-  record('...and tapping it takes the reader to that page (rasterized, nothing to highlight), without an error', Boolean(landed) && landed.bottom > 0 && landed.top < landed.vh && /pdf-page-5/.test(landed.id), JSON.stringify(landed));
-  record('search over a placed and a rasterized page: no page errors', errors.length === 0, errors.slice(0, 2).join(' | '));
+  if (POLICY === 'text') {
+    record('...and the match is highlighted on the page, painted', (await yellow()) > 200);
+  } else {
+    const landed = await page.evaluate(() => { const fig = document.querySelector('figure.pdf-page-mixed'); if (!fig) return null; const r = fig.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, vh: innerHeight, id: fig.id }; });
+    record('...and tapping it takes the reader to that page (rasterized, nothing to highlight), without an error', Boolean(landed) && landed.bottom > 0 && landed.top < landed.vh && /pdf-page-5/.test(landed.id), JSON.stringify(landed));
+  }
+  record('search over a placed page and a page that could not be placed: no page errors', errors.length === 0, errors.slice(0, 2).join(' | '));
   await page.close();
 }
 
 await browser.close();
 const pct = (a, b) => (a + b === 0 ? 'n/a' : `${Math.round((a / (a + b)) * 100)}%`);
 console.log(`\nplace    right ${tally.place.right} wrong ${tally.place.wrong} (${pct(tally.place.right, tally.place.wrong)})`);
-console.log(`fallback right ${tally.fallback.right} wrong ${tally.fallback.wrong} (${pct(tally.fallback.right, tally.fallback.wrong)})`);
-console.log(`missed   ${tally.missed} pages that could have been placed fell back cleanly instead (counted in neither right nor wrong above)`);
+console.log(`text-only right ${tally.fallback.right} wrong ${tally.fallback.wrong} (${pct(tally.fallback.right, tally.fallback.wrong)})`);
+console.log(`missed   ${tally.missed} pages that could have been placed stayed text-only instead (counted in neither right nor wrong above)`);
+console.log(`per fixture (first screen; pages placed / text-only / unchanged / wrong), policy ${POLICY}:`);
+for (const [name, row] of Object.entries(perGenerator)) console.log(`  ${name.padEnd(16)} ${row.placed} / ${row.textOnly} / ${row.unchanged} / ${row.wrong}`);
 console.log(`skip     right ${tally.skip.right} wrong ${tally.skip.wrong} (${pct(tally.skip.right, tally.skip.wrong)})`);
 const failed = results.filter((r) => !r.ok);
 console.log(`${results.length - failed.length}/${results.length} checks passed in ${stamp()}`);

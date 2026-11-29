@@ -7,6 +7,7 @@ import {
   isUpright,
   MAX_FIGURES_PER_PAGE,
   planPageImages,
+  RepeatedImageTracker,
   scanPageImages,
   transformedBox,
   type Matrix,
@@ -208,3 +209,52 @@ describe('planPageImages: when it is not sure it says so', () => {
     expect(hasColumns([line('a', 70, 200, 700), line('b', 205, 525, 700), line('c', 70, 525, 686)], 595)).toBe(false);
   });
 });
+
+describe('RepeatedImageTracker', () => {
+  it('calls a picture decoration once it is on three pages, however big the book is', () => {
+    const t = new RepeatedImageTracker();
+    for (let p = 1; p <= 100; p++) t.pageSeen(p);
+    expect(t.note('logo', 1)).toBe(false);
+    expect(t.note('logo', 2)).toBe(false); // 2 of 100 pages
+    expect(t.note('logo', 3)).toBe(true);
+    expect(t.note('logo', 4)).toBe(true);
+  });
+
+  it('calls a picture on 30% of the pages seen so far decoration, from its second page', () => {
+    const t = new RepeatedImageTracker();
+    for (let p = 1; p <= 6; p++) t.pageSeen(p);
+    expect(t.note('mark', 1)).toBe(false);
+    expect(t.note('mark', 2)).toBe(true); // 2 of 6 pages = 33%
+  });
+
+  it('does not take one repeat for a pattern in a long book, and keeps unique pictures apart', () => {
+    const t = new RepeatedImageTracker();
+    for (let p = 1; p <= 50; p++) t.pageSeen(p);
+    expect(t.note('a', 5)).toBe(false);
+    expect(t.note('a', 6)).toBe(false); // 2 of 50
+    expect(t.note('b', 5)).toBe(false);
+  });
+
+  it('does not depend on the order the pages arrive in, and counts a page once however often it is loaded', () => {
+    const forward = new RepeatedImageTracker();
+    const jumbled = new RepeatedImageTracker();
+    for (let p = 1; p <= 40; p++) {
+      forward.pageSeen(p);
+      jumbled.pageSeen(41 - p);
+    }
+    expect([1, 2, 3].map((p) => forward.note('x', p))).toEqual([false, false, true]);
+    expect([30, 4, 4, 4, 17].map((p) => jumbled.note('x', p))).toEqual([false, false, false, false, true]);
+  });
+
+  it('stays decoration once it is, and stops learning new pictures at its cap rather than growing without bound', () => {
+    const t = new RepeatedImageTracker();
+    t.pageSeen(1);
+    t.note('d', 1);
+    t.note('d', 2);
+    expect(t.note('d', 3)).toBe(true);
+    for (let i = 0; i < 6000; i++) t.note(`unique-${i}`, i % 7);
+    expect(t.note('d', 9)).toBe(true);
+    expect(t.note('unique-5999', 1)).toBe(false);
+  });
+});
+

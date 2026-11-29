@@ -18,8 +18,8 @@ for n in range(200):
     kind = 'two' if n % 7 == 6 else ('text' if n % 11 == 10 else 'fig')
     if n: story.extend([NextPageTemplate('two' if kind == 'two' else 'plain'), PageBreak()])
     p = lambda t, k=2: Paragraph(f'{t}: ' + LOREM * k, body)
-    if kind == 'fig': story += [p(f'LONG_{n}', 3), Image(img(figs[n % len(figs)]), 300, 190), p(f'LONGb_{n}', 2)]
-    elif kind == 'two': story += [p(f'LONG_{n}', 4), Image(img(figs[n % len(figs)]), 190, 130), p(f'LONGb_{n}', 4), FrameBreak(), p(f'LONGc_{n}', 6)]
+    if kind == 'fig': story += [p(f'LONG_{n}', 3), Image(img(f'long{n}.png'), 300, 190), p(f'LONGb_{n}', 2)]
+    elif kind == 'two': story += [p(f'LONG_{n}', 4), Image(img(f'long{n}.png'), 190, 130), p(f'LONGb_{n}', 4), FrameBreak(), p(f'LONGc_{n}', 6)]
     else: story += [p(f'LONG_{n}', 5), p(f'LONGb_{n}', 4)]
 BaseDocTemplate(os.path.join(out, 'm2b-long.pdf'), pagesize=A4, pageTemplates=templates).build(story)
 print('long ok')

@@ -49,11 +49,11 @@ case('equations-inline', 'place', 'main', [P('TF1', 2), Paragraph('TF2: The spee
 case('wide-figure-list', 'place', 'main', [Paragraph('TG0 3.4 Stages', h2), fig('fig8.png', 440, 190), Paragraph('TGcap: Figure 3.6 The stages of a valley.', cap), ListFlowable([ListItem(Paragraph('TG1 youth', body)), ListItem(Paragraph('TG2 maturity', body)), ListItem(Paragraph('TG3 old age', body))], bulletType='1'), P('TG4', 2)], ['TG0', 'FIG:fig8', 'TGcap', 'TG1', 'TG2', 'TG3', 'TG4'], ['fig8'])
 case('margin-notes-text', 'skip', 'margin', [P('TH1', 5), P('TH2', 4), FrameBreak(), Paragraph('THn1 Margin note on this page.', note)], ['TH1', 'TH2', 'THn1'], [])
 case('figure-last-footnote', 'place', 'main', [P('TI1', 3), P('TI2', 3), fig('fig6.png', 280, 170), Paragraph('TIcap: Figure 3.7 A floodplain.', cap), Paragraph('TIfn 1 A footnote at the foot of the text block.', note)], ['TI1', 'TI2', 'FIG:fig6', 'TIcap', 'TIfn'], ['fig6'])
-case('side-by-side', 'fallback', 'main', [P('TJ1', 2), Table([[fig('fig1.png', 200, 130), fig('fig2.png', 200, 130)]]), Paragraph('TJcap: Figure 3.8 Two rivers compared.', cap), P('TJ2', 2)], ['TJ1', 'TJcap', 'TJ2'], ['fig1', 'fig2'])
+case('side-by-side', 'fallback', 'main', [P('TJ1', 2), Table([[fig('fig3.png', 200, 130), fig('fig4.png', 200, 130)]]), Paragraph('TJcap: Figure 3.8 Two rivers compared.', cap), P('TJ2', 2)], ['TJ1', 'TJcap', 'TJ2'], ['fig3', 'fig4'])
 case('sidebar-fig', 'place', 'main', [P('TK1', 2), Paragraph('<b>TKbox Key idea:</b> erosion is greatest on the outside of a bend.', box), fig('fig7.png', 300, 190), Paragraph('TKcap: Figure 3.9 Erosion.', cap), P('TK2', 2)], ['TK1', 'TKbox', 'FIG:fig7', 'TKcap', 'TK2'], ['fig7'])
-case('footer-first', 'place', 'main', [P('TL1', 3), fig('fig2.png', 300, 190), Paragraph('TLcap: Figure 3.10 A page whose footer is written first.', cap), P('TL2', 2)], ['TL1', 'FIG:fig2', 'TLcap', 'TL2'], ['fig2'], True)
+case('footer-first', 'place', 'main', [P('TL1', 3), fig('fig9.png', 300, 190), Paragraph('TLcap: Figure 3.10 A page whose footer is written first.', cap), P('TL2', 2)], ['TL1', 'FIG:fig9', 'TLcap', 'TL2'], ['fig9'], True)
 case('footer-first-text', 'skip', 'main', [Paragraph('TM0 3.5 Summary', h2), P('TM1', 4), P('TM2', 3)], ['TM0', 'TM1', 'TM2'], [], True)
-case('closing', 'place', 'main', [P('TN1', 2), fig('fig11b.png', 340, 210), Paragraph('TNcap: Figure 3.11 The delta.', cap), P('TN2', 3)], ['TN1', 'FIG:fig11b', 'TNcap', 'TN2'], ['fig11b'])
+case('closing', 'place', 'main', [P('TN1', 2), fig('fig10.png', 340, 210), Paragraph('TNcap: Figure 3.11 The delta.', cap), P('TN2', 3)], ['TN1', 'FIG:fig10', 'TNcap', 'TN2'], ['fig10'])
 
 story, manifest = [], []
 for k, (name, expect, tpl, items, order, figs, ff) in enumerate(CASES):

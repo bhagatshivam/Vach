@@ -2,7 +2,7 @@
 // a way to switch M2b on and off and to read what a page's extraction gives with it on and off. Test tooling only.
 import './measure-entry';
 import { createFileSource } from '../../src/lib/fileBridge';
-import { openPdf, setPdfImagePlacement } from '../../src/lib/pdf';
+import { openPdf, setPdfFallbackPolicy, setPdfImagePlacement } from '../../src/lib/pdf';
 import { pdfAsBook } from '../../src/lib/pdfBook';
 import { htmlToSearchText } from '../../src/lib/search';
 
@@ -14,6 +14,10 @@ const leafBlocks = (html: string) => {
 const api = {
   enable(on: boolean) {
     setPdfImagePlacement(on);
+  },
+
+  policy(policy: 'text' | 'raster') {
+    setPdfFallbackPolicy(policy);
   },
 
   /** Every page of a PDF read as the reader reads it and as search reads it, with M2b `on` or off. */

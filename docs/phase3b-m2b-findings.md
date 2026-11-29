@@ -1,7 +1,12 @@
 # Phase 3B: PDF M2b spike - pictures on text pages
 
-Time-boxed experiment (2.5 h). Outcome: **GO, conditional on the phone** - see "Decision". Everything it does is behind
-`setPdfImagePlacement(on)` (pdf.ts), and what a page that cannot be placed becomes is one switch, `setPdfFallbackPolicy('raster' | 'text')`.
+Time-boxed experiment (2.5 h) plus a follow-up (45 min). Outcome: **GO, conditional on the phone** - see "Decision". Everything it does is behind
+`setPdfImagePlacement(on)` (pdf.ts), and what a page that cannot be placed becomes is one switch, `setPdfFallbackPolicy('text' | 'raster')`.
+
+**Follow-up changes (this PR):** the default fallback policy is now `'text'` - an ambiguous page keeps its reflowed, readable, searchable text
+exactly as before M2b (the picture is dropped), because the rasterized page is unreadable at phone width; `'raster'` stays available behind
+the switch, off by default. And a picture that turns up on 3+ pages (or 30% of the pages seen, from its second page) is decoration and is
+never placed (see "Repeated pictures").
 
 ## What was there (and where it differs from the brief)
 
@@ -53,35 +58,51 @@ footer, chapter opener, lists, a table, equations as small inline pictures, marg
 two pages whose footer is written before the body). A 200-page PDF with a figure on most pages is the bounded-mounting fixture.
 **These are my fixtures; I have no way to get real PDFs here. The real judge is the phone.**
 
+## Repeated pictures (decoration)
+
+`RepeatedImageTracker` (pdfImages.ts) keeps, per book, a small fingerprint of every candidate figure (pixel size + a hash of ~300 sampled bytes,
+or of an 8x8 thumbnail for a decoded bitmap; `imageFingerprint` in pdfImageBytes.ts) and the set of page numbers it was seen on; no bitmap is kept.
+A fingerprint on **3 distinct pages**, or on **30% of the pages seen so far (and at least 2)**, is decoration: it is dropped before anything is
+decided, so a logo beside the running header no longer forces the page to the fallback and is never placed. It counts distinct pages (a page loaded
+twice counts once), does not depend on the order pages are loaded in (jumps), stays decoration once it is, and stops learning at 5,000
+fingerprints. Limitation of loading lazily: the first one or two pages loaded before the repeat is known may still show it (or fall back
+because of it); a page extracted again later (unmounted and remounted) is decided with what has been learnt since.
+
+Early-book caveat: a real figure that is repeated on two of the first few pages looks like decoration (2 of 6 pages is 33%).
+
 ## Results (headless Chromium, real reader, real pdf.js, 360x800 sepia and 780x360 night)
 
-`node scripts/verify/pdf-m2b-chromium.mjs`: **225/225 checks**. 71 pages x 2 screens:
+`node scripts/verify/pdf-m2b-chromium.mjs`: **267/267 checks**, default policy (`M2B_POLICY=raster` runs the old rasterized-fallback checks).
+83 pages (8 fixture PDFs) x 2 screens; every figure in the fixtures is its own picture, except the logo and footer art of the logo fixture:
 
-| What the fixture page should become | Pages | Right | Wrong |
-|---|---|---|---|
-| placed between the right blocks (painted in its own colour, clear of text, aspect ratio, lightbox) | 34 | 33 | 0 (1 fell back cleanly instead, see below) |
-| fall back to the rasterized page (painted, picture visible, not typed as scanned) | 27 | 27 | 0 |
-| no qualifying picture - page unchanged | 10 | 10 | 0 |
+| Fixture (generator) | Placed | Text-only (ambiguous) | Unchanged | Wrong |
+|---|---|---|---|---|
+| reportlab (11 pages) | 4 | 4 | 3 | 0 |
+| Chromium print-to-PDF (11) | 3 | 6 | 2 | 0 |
+| LibreOffice (5) | 3 | 1 | 1 | 0 |
+| reportlab, harder (12) | 6 | 6 | 0 | 0 |
+| Chromium, harder (13) | 8 | 5 | 0 | 0 |
+| LibreOffice, harder (5) | 2 | 3 | 0 | 0 |
+| textbook-like (14) | 7 | 2 (+1 placement missed) | 4 | 0 |
+| logo + footer art on every page, a real figure on every other (12) | 5 | 2 | 5 | 0 |
+| **Total (83)** | **38** | **29 (+1 missed)** | **15** | **0** |
 
-- Of the **61 pages with a qualifying picture**: 33 placed (54%), 28 fell back cleanly (46%), **0 wrong** (no garbled text, no overlap, no
-  picture in the wrong place). Of the 34 where placing was feasible, 33 (97%) were placed. About half of the 61 were built to be ambiguous (the
-  shapes the brief lists), so the fraction placed depends on the mix: on the 10 pages of the textbook-like PDF that have a picture, 7 were placed
-  and 3 fell back (margin notes, side-by-side figures, footer-first).
-- Per generator (placed / fell back / unchanged): reportlab 4/4/3, Chromium 3/6/2, LibreOffice 3/1/1, reportlab (hard) 6/6/0, Chromium (hard)
-  8/5/0, LibreOffice (hard) 2/3/0, textbook 7/3/4.
-- Search text of every page is identical with M2b on and off (pictures add and remove no text); the text blocks (what saved positions count)
-  are identical on every page that is not rasterized; no blob: URL outlives the book.
-- A search for a word on a placed page highlights it; a word on a rasterized page is found (the index has its text as before), and a tap takes the
-  reader to the page (it had to be taught to scroll there when there is no text to mark - `ReaderScreen.tsx`).
-- 200-page PDF with figures, flung from the first page to the last and back: page at most 12k px, 83 DOM nodes, at most 21 blob: URLs live
-  while ~170 figures flew past, JS heap 5 -> 6 MB.
+- "Placed": picture between the right blocks, painted in its own colour, clear of the text, with its aspect ratio; the lightbox opens on it.
+  "Text-only": the page is byte for byte the page it was before M2b (checked against M2b off), no picture, not rasterized, not typed as scanned, text
+  at reading size. "Unchanged": no qualifying picture (icon, background, scan with OCR text, or decoration that repeats).
+- Of the 67 pages with a qualifying picture (38 + 29 + 1 missed; the logo fixture's decoration is not counted as qualifying once known):
+  38 placed (57%), 29 text-only, 0 wrong. Of the 39 where placing was feasible, 38 (97%) were placed. The text-only pages are no longer
+  a readability regression: they are what they were.
+- Search text of every page is identical with M2b on and off; the text blocks (what saved positions count) are identical on **every** page;
+  no blob: URL outlives the book. A search for a word on a page that could not be placed finds it and highlights it like any other page.
+- 200-page PDF with a different figure on every page, flung first page to last and back: page at most 15k px, 112 DOM nodes, at most 35 blob: URLs
+  live while ~170 figures flew past, heap 5 -> 5.8 MB, 11 stalled frames.
 
 ## Costs (CPU x4 slowdown)
 
-- Text-only pages: 4.8 -> 6.7 ms a page (+39%: M2b reads each text page's operator list). Search indexing does not pay it.
+- Text-only pages: about +35-50% a page (3.3 -> 4.5 and 3.9 -> 5.7 ms in two runs: M2b reads each text page's operator list, and fingerprints candidate pictures). Search indexing does not pay it.
 - Pages with pictures: 8-14 -> 50-156 ms a page (decode, encode, register; the 3000x2000 photo is the 156 ms one).
-- A very fast synthetic fling (500 px a frame, about four times a hard swipe) through the 200-page picture PDF takes 28 s instead of 9 s because
-  pages arrive more slowly than they are flown past (929 stalled frames against none). Reading speed is not affected.
+- A very fast synthetic fling (500 px a frame, about four times a hard swipe) through the 200-page picture PDF took 9-10 s with 0-11 stalled frames in the follow-up run (it was 28 s with the rasterizing policy and shared pictures); reading speed is not affected.
 
 ## Failure shapes (all fall back cleanly, none produce a wrong page)
 
@@ -92,26 +113,27 @@ two pages whose footer is written before the body). A 200-page PDF with a figure
 - **Gutter threshold**: the first version needed a column gap of 12% of the page; real gutters are 3-6%, and a full-width figure over two-column
   text was *placed* into a garbled column flow. Found by the harder fixtures, fixed (3%). Still a risk: a two-column page with fewer than three
   lines of columns is not recognised as columns.
-- **Decoration just over the floor**: a banner or ornament 32-60 pt tall is a "picture". Beside text it forces the page to fall back; alone it is
-  placed as a small figure. A logo on every page of a book would turn every page into a rasterized page. Not solved: needs knowledge across pages.
+- **Decoration just over the floor**: a banner or ornament 32-60 pt tall is a "picture". The repeated-picture filter now catches one that repeats
+  (from the third page, or the second in a short book); one that does not repeat is still placed as a small figure, or sends the page to the text-only fallback.
 - **Vector figures** (charts and diagrams drawn as paths, not pictures) are not touched: still lost, as before.
 
-## The cost of the fallback (the thing to judge on the phone)
+## The fallback policy
 
-A page that falls back is shown by M2a's renderer: the picture and the layout are there, but the text is a picture of an A4 page at the phone's
+The brief's fallback was the rasterized page (M2a's renderer): picture and layout are there, but the text is a picture of an A4 page at the phone's
 width - about 6 CSS px tall on a 360 px screen, not reflowed, not zoomable (M2a pages are not in the image store, so no lightbox), and not
-highlightable by search. Before M2b the same page was readable reflowed text without its picture. That is a trade, not a bug, but it is a
-readability regression on those pages. `setPdfFallbackPolicy('text')` keeps those pages exactly as before (text, no picture): then only the
-~54% that can be placed gain pictures and nothing gets worse.
+highlightable by search. Before M2b the same page was readable reflowed text without its picture, so rasterizing it was a readability regression.
+**The default is therefore `'text'`**: an ambiguous page keeps exactly the text it had (picture dropped, still searchable and highlightable).
+`setPdfFallbackPolicy('raster')` restores the rasterized fallback (kept, tested, off). Scanned / image-only pages keep M2a as before.
 
 ## Decision
 
-**GO**, enabled by default with the brief's raster fallback, on these grounds: 0 wrong pages on 71 fixture pages from 3 generators, every page
-either placed right or cleanly rasterized, search/saved positions/scanned notice unchanged, bounded memory, existing checks green. **Not proven**: any
-real PDF. If the pages that fall back read badly on the phone, switch to the `'text'` policy (one line), or park by `setPdfImagePlacement(false)`.
+**GO**, enabled by default with the text fallback: 0 wrong pages on 83 fixture pages from 3 generators, every page either placed right or
+exactly as before, search/saved positions/scanned notice unchanged, bounded memory. With the text policy there is no known page that gets
+worse: the cost is only extraction time (+35-50% on text pages) and the pictures that stay dropped on ambiguous pages. **Not proven**: any real
+PDF. Switches: `setPdfFallbackPolicy('raster')`, `setPdfImagePlacement(false)` (parks it).
 
 ## Saved positions
 
-A saved position is (page index, text-block index, fraction). Page index and block index mean exactly what they did on every page that is
-placed or unchanged (figures are not blocks). On a page that falls back there is one block (the page picture), so a saved block index past 0
-restores to the top of the page. Heights do not matter: the fraction is within a block.
+A saved position is (page index, text-block index, fraction). Page index and block index mean exactly what they did on every page: figures are
+not blocks (`data-vach-ui`), and with the default policy a page that cannot be placed is byte for byte what it was. (With the `'raster'` policy a
+fallback page has one block, so a saved block index past 0 clamps to it.) Heights do not matter: the fraction is within a block.

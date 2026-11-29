@@ -129,3 +129,31 @@ export async function encodeImageObject(obj: unknown, maxSide = MAX_ENCODED_SIDE
   canvas.width = 0; // free the pixels now rather than whenever the canvas is collected
   return result;
 }
+
+function fnv(hash: number, byte: number): number {
+  return Math.imul(hash ^ byte, 16777619) >>> 0;
+}
+
+/**
+ * A small fingerprint of a picture for recognizing the same one on another page: its pixel size and a hash of at most ~300 sampled
+ * bytes (a 8x8 thumbnail for a decoded bitmap). Nothing is kept of the picture itself. Null if the object cannot be read.
+ */
+export function imageFingerprint(obj: unknown): string | null {
+  const source = obj as PdfImageObject | null;
+  if (!source || !(source.width > 0) || !(source.height > 0)) return null;
+  let hash = 2166136261;
+  if (source.bitmap) {
+    const probe = document.createElement('canvas');
+    probe.width = probe.height = 8;
+    const ctx = probe.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.drawImage(source.bitmap, 0, 0, 8, 8);
+    for (const byte of ctx.getImageData(0, 0, 8, 8).data) hash = fnv(hash, byte >> 3); // coarse, so a re-encode of the same picture still matches
+  } else if (source.data) {
+    const data = source.data;
+    const step = Math.max(1, Math.floor(data.length / 256));
+    for (let i = 0; i < Math.min(32, data.length); i++) hash = fnv(hash, data[i] >> 3);
+    for (let i = 0; i < data.length; i += step) hash = fnv(hash, data[i] >> 3);
+  } else return null;
+  return `${source.width}x${source.height}:${hash.toString(16)}`;
+}

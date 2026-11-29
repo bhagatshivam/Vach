@@ -229,6 +229,59 @@ export const BACKGROUND_COVERAGE = 0.8;
 /** More pictures than this on one page is a gallery or a sprite sheet: not placed. */
 export const MAX_FIGURES_PER_PAGE = 6;
 
+/** A picture on this many pages is decoration (a logo, a watermark, header or footer art), whatever its size. */
+export const DECORATION_MIN_PAGES = 3;
+/** ...and so is one on this share of the pages seen so far (two pages at least, so one repeat is not yet a pattern). */
+export const DECORATION_SHARE = 0.3;
+/** Fingerprints remembered at most (a few bytes each); a book with more distinct pictures than this stops learning new ones. */
+export const MAX_FINGERPRINTS = 5000;
+
+/**
+ * Remembers, as small fingerprints only (never a bitmap), which pictures have turned up on which pages, and calls a picture that
+ * keeps turning up decoration. Pages arrive lazily and in any order (the reader jumps), so it counts distinct pages and the answer
+ * does not depend on the order; once a picture is decoration it stays so. A page loaded before the repeat is known (the first one
+ * or two) may still have shown it.
+ */
+export class RepeatedImageTracker {
+  private readonly pagesSeen = new Set<number>();
+  private readonly pagesOf = new Map<string, Set<number>>();
+  private readonly decoration = new Set<string>();
+
+  /** Every text page that is examined counts towards "the pages seen so far", with or without pictures. */
+  pageSeen(pageNumber: number): void {
+    this.pagesSeen.add(pageNumber);
+  }
+
+  /** Records that `fingerprint` is on `pageNumber` and says whether it is decoration now. Asking again for the same page changes nothing. */
+  note(fingerprint: string, pageNumber: number): boolean {
+    if (this.decoration.has(fingerprint)) return true;
+    let pages = this.pagesOf.get(fingerprint);
+    if (!pages) {
+      if (this.pagesOf.size >= MAX_FINGERPRINTS) return false;
+      pages = new Set();
+      this.pagesOf.set(fingerprint, pages);
+    }
+    pages.add(pageNumber);
+    this.pagesSeen.add(pageNumber);
+    const count = pages.size;
+    if (count >= DECORATION_MIN_PAGES || (count >= 2 && count >= DECORATION_SHARE * this.pagesSeen.size)) {
+      this.decoration.add(fingerprint);
+      this.pagesOf.delete(fingerprint); // nothing more to remember about it
+      return true;
+    }
+    return false;
+  }
+}
+
+/** Could this picture be a figure (not decoration by size, not a background)? Only those are worth fingerprinting. */
+export function isCandidateFigure(image: PaintedImage, page: PageGeometry): boolean {
+  const w = image.box.x1 - image.box.x0;
+  const h = image.box.y1 - image.box.y0;
+  if (w < MIN_FIGURE_POINTS || h < MIN_FIGURE_POINTS) return false;
+  const inside = Math.max(0, Math.min(image.box.x1, page.width) - Math.max(image.box.x0, 0)) * Math.max(0, Math.min(image.box.y1, page.height) - Math.max(image.box.y0, 0));
+  return !(page.width * page.height > 0 && inside / (page.width * page.height) >= BACKGROUND_COVERAGE);
+}
+
 export interface TextBox {
   str: string;
   x0: number;

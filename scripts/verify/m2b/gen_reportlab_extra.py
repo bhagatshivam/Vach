@@ -21,7 +21,7 @@ class Draw(Flowable):
 def form(c, w, h):
     c.beginForm('fx', 0, 0, w, h); c.drawImage(img('fig2.png'), 0, 0, w, h); c.endForm(); c.saveState(); c.translate(0, 0); c.doForm('fx'); c.restoreState()
 def skew(c, w, h):
-    c.saveState(); c.transform(1, 0, 0.4, 1, 0, 0); c.drawImage(img('fig1.png'), 0, 0, w - 60, h); c.restoreState()
+    c.saveState(); c.transform(1, 0, 0.4, 1, 0, 0); c.drawImage(img('fig4.png'), 0, 0, w - 60, h); c.restoreState()
 def mirror(c, w, h):
     c.saveState(); c.translate(w, 0); c.scale(-1, 1); c.drawImage(img('fig5.png'), 0, 0, w, h); c.restoreState()
 def over(c, w, h):
@@ -44,11 +44,11 @@ CASES = [
     ('cmyk-jpeg', 'place', 'plain', [para('XA1'), Image(img('cmyk.jpg'), 300, 200), para('XA2')], ['XA1', 'FIG:cmyk', 'XA2'], ['cmyk']),
     ('gray-jpeg', 'place', 'plain', [para('XB1'), Image(img('gray.jpg'), 300, 200), para('XB2')], ['XB1', 'FIG:gray', 'XB2'], ['gray']),
     ('palette-png', 'place', 'plain', [para('XC1'), Image(img('palette.png'), 300, 200), para('XC2')], ['XC1', 'FIG:palette', 'XC2'], ['palette']),
-    ('page-rotate', 'fallback', 'rot', [para('XD1'), Image(img('fig1.png'), 300, 200), para('XD2')], ['XD1', 'XD2'], ['fig1']),
+    ('page-rotate', 'fallback', 'rot', [para('XD1'), Image(img('fig3.png'), 300, 200), para('XD2')], ['XD1', 'XD2'], ['fig3']),
     ('scan-partial', 'fallback', 'scan', [Paragraph(' ', body)], ['XH1'], ['scan75']),
     ('icons-beside', 'fallback', 'plain', [para('XE1', 1), Draw(400, 190, icons), para('XE2', 1)], ['XE1', 'XE2'], []),
     ('form-xobject', 'place', 'plain', [para('XF1'), Draw(300, 200, form), para('XF2')], ['XF1', 'FIG:fig2', 'XF2'], ['fig2']),
-    ('skewed', 'fallback', 'plain', [para('XG1'), Draw(280, 160, skew), para('XG2')], ['XG1', 'XG2'], ['fig1']),
+    ('skewed', 'fallback', 'plain', [para('XG1'), Draw(280, 160, skew), para('XG2')], ['XG1', 'XG2'], ['fig4']),
     ('mirrored', 'fallback', 'plain', [para('XM1'), Draw(280, 160, mirror), para('XM2')], ['XM1', 'XM2'], ['fig5']),
     ('label-over', 'fallback', 'plain', [para('XK1'), Draw(300, 190, over), para('XK2')], ['XK1', 'XK2'], ['fig11b']),
     ('img-first', 'place', 'plain', [Image(img('fig8.png'), 300, 190), para('XN1'), para('XN2', 2)], ['FIG:fig8', 'XN1', 'XN2'], ['fig8']),

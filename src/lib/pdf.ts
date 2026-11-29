@@ -23,8 +23,8 @@ import type { TocItem } from './toc';
 import { BridgeRangeTransport, PDF_INITIAL_BYTES, PDF_RANGE_CHUNK_BYTES } from './pdfRangeTransport';
 import { PdfPageExtractor } from './pdfPages';
 import type { ImageStore, RegisteredImage } from './imageProcessor';
-import { planPageImages, scanPageImages, type BlockExtent, type PaintedImage, type PagePlan, type PlacedFigure, type TextBox } from './pdfImages';
-import { MAX_ENCODED_SIDE, encodeImageObject, getImageObject } from './pdfImageBytes';
+import { RepeatedImageTracker, isCandidateFigure, planPageImages, scanPageImages, type BlockExtent, type PaintedImage, type PagePlan, type PlacedFigure, type TextBox } from './pdfImages';
+import { MAX_ENCODED_SIDE, encodeImageObject, getImageObject, imageFingerprint } from './pdfImageBytes';
 
 // Logged once, main thread only - the worker's own copy of this check logs
 // from pdfWorkerEntry.ts, since it's a separate realm with its own
@@ -360,12 +360,13 @@ export function setPdfImagePlacement(on: boolean): void {
 }
 
 /**
- * What a text page with pictures that cannot be placed with confidence becomes. 'raster' (the brief): the page is shown
- * rasterized by M2a's renderer, so the picture and the layout are there but the text is a picture of a page (not reflowed,
- * small on a phone, not zoomable). 'text': the page stays exactly what it has always been - reflowed text, no picture.
+ * What a text page with pictures that cannot be placed with confidence becomes. 'text' (the default): the page stays exactly what
+ * it has always been - reflowed, readable, searchable text, without the picture. 'raster': the page is shown rasterized by M2a's
+ * renderer, so the picture and the layout are there but the text is a picture of an A4 page, unreadable at phone width (about
+ * 6 CSS px, not reflowed, not zoomable, not highlightable by search): off by default for that reason.
  */
 export type PdfFallbackPolicy = 'raster' | 'text';
-let pdfFallbackPolicy: PdfFallbackPolicy = 'raster';
+let pdfFallbackPolicy: PdfFallbackPolicy = 'text';
 export function setPdfFallbackPolicy(policy: PdfFallbackPolicy): void {
   pdfFallbackPolicy = policy;
 }
@@ -385,6 +386,8 @@ export interface M2bOutcome {
 /** What the page loader needs to place pictures: the book's image store, and a way to get a picture's bytes again later. */
 export interface PageImageContext {
   store: ImageStore;
+  /** Which pictures keep turning up across pages (decoration: never placed). Small fingerprints only. */
+  repeats: RepeatedImageTracker;
   /** The bytes of the picture painted by operator `opIndex` of page `pageNumber`, encoded again (the lightbox's full-detail read). */
   reread(pageNumber: number, opIndex: number): Promise<Uint8Array | null>;
 }
@@ -425,8 +428,8 @@ async function figureBytes(page: PDFPageProxy, opList: { fnArray: ArrayLike<numb
  * M2b for one text page: null when the page has no qualifying picture (the caller does exactly what it always did), otherwise
  * the page with its pictures placed between the reflowed blocks, or the page rasterized when placing them would be a guess.
  */
-function planPicturesFor(page: PDFPageProxy, items: PositionedTextItem[], opList: { fnArray: ArrayLike<number>; argsArray: ArrayLike<unknown> }): { plan: PagePlan; painted: PaintedImage[]; blocks: ReflowBlock[] } {
-  const painted = scanPageImages(opList);
+function planPicturesFor(page: PDFPageProxy, items: PositionedTextItem[], opList: { fnArray: ArrayLike<number>; argsArray: ArrayLike<unknown> }, scanned?: PaintedImage[]): { plan: PagePlan; painted: PaintedImage[]; blocks: ReflowBlock[] } {
+  const painted = scanned ?? scanPageImages(opList);
   const blocks = reconstructBlocks(items);
   if (painted.length === 0) return { plan: { kind: 'none', dropped: 0 }, painted, blocks };
   const [vx0, vy0, vx1, vy1] = page.view;
@@ -437,18 +440,41 @@ function planPicturesFor(page: PDFPageProxy, items: PositionedTextItem[], opList
 }
 
 /** For the tests and the findings: what M2b would make of a page (its text and pictures read the way the reader reads them). */
-export async function planPagePictures(page: PDFPageProxy): Promise<PagePlan> {
+export async function planPagePictures(page: PDFPageProxy, repeats?: RepeatedImageTracker, pageNumber = 0): Promise<PagePlan> {
   const textContent = await page.getTextContent();
   const items: PositionedTextItem[] = textContent.items.map((raw) => {
     const item = raw as { str: string; transform: number[]; height: number; width: number; hasEOL?: boolean };
     return { str: item.str, x: item.transform[4], y: item.transform[5], height: item.height, hasEOL: item.hasEOL ?? false, width: item.width };
   });
-  return planPicturesFor(page, items, await page.getOperatorList()).plan;
+  const opList = await page.getOperatorList();
+  const scanned = repeats ? await withoutDecoration(page, opList, pageNumber, repeats) : undefined;
+  return planPicturesFor(page, items, opList, scanned).plan;
+}
+
+/**
+ * The pictures of a page without the decoration: pictures that keep turning up on other pages (a logo, a watermark, header or footer art)
+ * are left out before anything is decided, so a logo beside the running header no longer sends the page to the fallback and is never placed.
+ */
+async function withoutDecoration(page: PDFPageProxy, opList: { fnArray: ArrayLike<number>; argsArray: ArrayLike<unknown> }, pageNumber: number, repeats: RepeatedImageTracker): Promise<PaintedImage[]> {
+  const [vx0, vy0, vx1, vy1] = page.view;
+  const geometry = { width: vx1 - vx0, height: vy1 - vy0, rotate: page.rotate };
+  const kept: PaintedImage[] = [];
+  for (const image of scanPageImages(opList)) {
+    if (isCandidateFigure({ ...image, box: { x0: image.box.x0 - vx0, x1: image.box.x1 - vx0, y0: image.box.y0 - vy0, y1: image.box.y1 - vy0 } }, geometry)) {
+      const args = opList.argsArray[image.opIndex] as unknown[];
+      const object = image.inline ? args[0] : await getImageObject(page, String(args[0]));
+      const fingerprint = object ? imageFingerprint(object) : null;
+      if (fingerprint && repeats.note(fingerprint, pageNumber)) continue;
+    }
+    kept.push(image);
+  }
+  return kept;
 }
 
 async function placePageImages(page: PDFPageProxy, pageNumber: number, items: PositionedTextItem[], context: PageImageContext): Promise<PdfPage | null> {
   const opList = await page.getOperatorList();
-  const { plan, painted, blocks } = planPicturesFor(page, items, opList);
+  const figures = await withoutDecoration(page, opList, pageNumber, context.repeats);
+  const { plan, painted, blocks } = planPicturesFor(page, items, opList, figures);
   if (painted.length === 0) return null;
   const viewport = page.getViewport({ scale: 1 });
   if (plan.kind === 'none') return null;
@@ -517,6 +543,7 @@ export async function classifyAndRenderPage(page: PDFPageProxy, pageNumber: numb
       return { html: buildPagePlaceholder(pageNumber, viewport.width, viewport.height), pageKind: 'raster' };
     }
   } else if (images && pdfImagePlacementOn) {
+    images.repeats.pageSeen(pageNumber);
     const placed = await placePageImages(page, pageNumber, items, images);
     if (placed) return placed;
   }
@@ -857,6 +884,7 @@ export async function openPdf(source: FileSource, fallbackTitle: string): Promis
   // One page at a time, the most urgent first (see PdfPageExtractor): pdf.js extracts in a single worker anyway.
   let imageStore: ImageStore | null = null;
   const imageContext: PageImageContext = {
+    repeats: new RepeatedImageTracker(),
     get store() {
       return imageStore!;
     },
