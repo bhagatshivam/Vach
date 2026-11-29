@@ -11,14 +11,31 @@ const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input'
 /** Deeper than this is not a book. (Real chapters nest a few dozen levels; the browser itself stops nesting at 512.) */
 export const MAX_NESTING_DEPTH = 1500;
 
-/** Does this markup nest deeper than `limit` open elements at any point? Counts tags only, in one pass; never builds a tree. */
+const isNameStart = (c: number) => (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+const isNameChar = (c: number) => isNameStart(c) || (c >= 48 && c <= 57) || c === 58 || c === 45;
+
+/**
+ * Does this markup nest deeper than `limit` open elements at any point? Counts tags only, in one linear pass (indexOf, no regular
+ * expression: a hostile 10 MB chapter of "<a<a<a..." must not be able to make the guard itself the thing that hangs); never builds a tree.
+ */
 export function exceedsNesting(markup: string, limit = MAX_NESTING_DEPTH): boolean {
-  const tag = /<(\/?)([a-zA-Z][a-zA-Z0-9:-]*)[^>]*?(\/?)>/g;
+  const n = markup.length;
   let depth = 0;
-  for (let match = tag.exec(markup); match; match = tag.exec(markup)) {
-    const name = match[2].toLowerCase();
-    if (match[3] === '/' || VOID.has(name) || OPTIONAL_END.has(name)) continue;
-    if (match[1] === '/') depth = Math.max(0, depth - 1);
+  let gt = -1; // the next '>' at or after the current position, found once and reused
+  for (let lt = markup.indexOf('<'); lt >= 0; lt = markup.indexOf('<', lt + 1)) {
+    let j = lt + 1;
+    const closing = markup.charCodeAt(j) === 47;
+    if (closing) j++;
+    if (j >= n || !isNameStart(markup.charCodeAt(j))) continue; // a "<" in text, not a tag
+    const start = j;
+    while (j < n && isNameChar(markup.charCodeAt(j))) j++;
+    if (gt < lt) {
+      gt = markup.indexOf('>', lt);
+      if (gt < 0) return false; // no tag is ever closed again: nothing more to count
+    }
+    const name = markup.slice(start, j).toLowerCase();
+    if (markup.charCodeAt(gt - 1) === 47 || VOID.has(name) || OPTIONAL_END.has(name)) continue;
+    if (closing) depth = Math.max(0, depth - 1);
     else if (++depth > limit) return true;
   }
   return false;
@@ -26,11 +43,10 @@ export function exceedsNesting(markup: string, limit = MAX_NESTING_DEPTH): boole
 
 const PARAGRAPH_CHARS = 4000;
 
-/** The text of some markup as plain `<p>` paragraphs (tags and script/style bodies gone, entities kept, nothing nested). */
+/** The text of some markup as plain `<p>` paragraphs (tags gone, entities kept, nothing nested). */
 export function flattenToText(markup: string): string {
+  // Only linear patterns (no lazy scans to a closing tag that may never come): script and style text is kept as text, which is harmless.
   const text = markup
-    .replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, ' ')
-    .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(/<[^>]*>?/g, ' ')
     .replace(/[<>]/g, ' ')
     .replace(/\s+/g, ' ')

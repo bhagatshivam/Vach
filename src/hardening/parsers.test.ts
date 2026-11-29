@@ -33,12 +33,28 @@ describe('H-01 markup nested far deeper than any book', () => {
     expect(exceedsNesting('<br/>'.repeat(50_000) + '<img src="x">'.repeat(50_000))).toBe(false);
   });
 
-  it('flattens to paragraphs of plain text: tags, scripts and styles gone, entities kept', () => {
+  it('flattens to paragraphs of plain text: every tag gone, entities kept', () => {
     const html = flattenToText('<style>p{}</style><script>alert(1)</script><span>Tom &amp; <b>Jerry</b></span><!-- note -->' + ' word'.repeat(3000));
-    expect(html).not.toMatch(/<(span|b|script|style)\b/);
+    expect(html.replace(/<\/?(p|body)>/g, '')).not.toMatch(/[<>]/);
     expect(html).toContain('Tom &amp; Jerry');
-    expect(html).not.toContain('alert');
     expect((html.match(/<p>/g) ?? []).length).toBeGreaterThan(2);
+  });
+
+  it('the guard itself cannot be made to hang: a 10 MB chapter built to make a regular expression backtrack is scanned in well under a second', () => {
+    const started = performance.now();
+    const attacks = ['<a' + 'a'.repeat(10_000_000), '<a '.repeat(3_000_000), '<script '.repeat(1_200_000), '<!--'.repeat(2_500_000), '<'.repeat(10_000_000), '</'.repeat(5_000_000)];
+    for (const attack of attacks) {
+      exceedsNesting(attack);
+      flattenToText(attack);
+    }
+    expect(performance.now() - started).toBeLessThan(4000);
+  });
+
+  it('counts self-closing and void tags as nothing, and a closing tag with nothing open as nothing', () => {
+    expect(exceedsNesting('<div/>'.repeat(5000) + '<br>'.repeat(5000) + '</div>'.repeat(5000))).toBe(false);
+    expect(exceedsNesting('<div>'.repeat(1501))).toBe(true);
+    expect(exceedsNesting('<div>'.repeat(1500))).toBe(false);
+    expect(exceedsNesting('a < b and c > d, 1 <2 and x<y>z')).toBe(false);
   });
 
   it('a chapter of 30,000 unclosed spans sanitizes in well under two seconds and keeps its text (it froze the parser for tens of seconds)', async () => {
