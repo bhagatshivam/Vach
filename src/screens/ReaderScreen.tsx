@@ -25,6 +25,7 @@ import {
 import { planWindow } from '../lib/mountWindow';
 import type { PageKind, ParseEvent, PdfHandle } from '../lib/pdf';
 import { pageKindOfHtml, pdfAsBook, type PdfBook } from '../lib/pdfBook';
+import { describeOpenError } from '../lib/openError';
 import { PageCancelledError } from '../lib/pdfPages';
 import { PdfPageLoader } from '../lib/pdfPageLoader';
 import { PdfPageLoaderContext } from '../components/pdfPageLoaderContext';
@@ -463,7 +464,7 @@ export default function ReaderScreen({ file, onBack, overlayCloseRef }: ReaderSc
         console.error('[ReaderScreen] load: failed', err);
         // FileTooLargeError's message is already a complete, user-facing
         // sentence; String(err) would prefix it with the class name.
-        setError(err instanceof FileTooLargeError || err instanceof DocxError ? err.message : String(err));
+        setError(err instanceof FileTooLargeError || err instanceof DocxError ? err.message : describeOpenError(err));
         setStatus('Failed to open book.');
       }
     }

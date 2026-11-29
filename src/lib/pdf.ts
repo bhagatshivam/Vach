@@ -22,6 +22,7 @@ import type { FileSource } from './fileBridge';
 import type { TocItem } from './toc';
 import { BridgeRangeTransport, PDF_INITIAL_BYTES, PDF_RANGE_CHUNK_BYTES } from './pdfRangeTransport';
 import { PdfPageExtractor } from './pdfPages';
+import { describeOpenError } from './openError';
 import type { ImageStore, RegisteredImage } from './imageProcessor';
 import { RepeatedImageTracker, isCandidateFigure, planPageImages, scanPageImages, type BlockExtent, type PaintedImage, type PagePlan, type PlacedFigure, type TextBox } from './pdfImages';
 import { MAX_ENCODED_SIDE, encodeImageObject, getImageObject, imageFingerprint } from './pdfImageBytes';
@@ -871,7 +872,9 @@ export async function openPdf(source: FileSource, fallbackTitle: string): Promis
     if (err instanceof Error && err.name === 'PasswordException') {
       throw new Error("This PDF is password-protected and can't be opened");
     }
-    throw err;
+    // pdf.js's own wording ("InvalidPDFException: Invalid PDF structure.") is for developers.
+    const known = describeOpenError(err);
+    throw err instanceof Error && known !== err.message ? new Error(known) : err;
   }
 
   if (doc.numPages === 0) {

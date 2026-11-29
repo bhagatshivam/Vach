@@ -1,6 +1,8 @@
 import JSZip from 'jszip';
 import DOMPurify from 'dompurify';
 import { ImageStore, isOwnBlobUrl, type RegisteredImage } from './imageProcessor';
+import { exceedsNesting, flattenToText } from './markupGuard';
+import { decodeMarkup } from './textDecode';
 import { dirOf, resolveRelativePath } from './epubPath';
 import { loadEpubToc } from './epubToc';
 import { ANCHOR_ATTR, type TocItem } from './toc';
@@ -378,6 +380,11 @@ DOMPurify.addHook('uponSanitizeAttribute', (node, data) => {
     data.keepAttr = false;
     return;
   }
+  // The reader's own anchor / link keys are lookup keys, never URLs: a value that names a scripting or data scheme is not one of them.
+  if ((data.attrName === 'data-vach-anchor' || data.attrName === 'data-vach-link') && /^\s*(javascript|vbscript|data)\s*:/i.test(data.attrValue)) {
+    data.keepAttr = false;
+    return;
+  }
   // The only values the reader itself ever stamps; a book's own are not kept.
   if (data.attrName === 'loading' && !(node.nodeName === 'IMG' && data.attrValue === 'lazy')) data.keepAttr = false;
   if (data.attrName === 'decoding' && !(node.nodeName === 'IMG' && data.attrValue === 'async')) data.keepAttr = false;
@@ -526,8 +533,14 @@ async function resolveImgSrcs(
 
     let info: RegisteredImage | null = null;
     if (src) {
-      const inline = decodeInlineImage(src);
-      info = inline ? registerInline(inline.bytes, inline.mediaType, `inline:${src.length}:${hashString(src)}`) : await resolveImage(resolveRelativePath(chapterDir, src));
+      try {
+        const inline = decodeInlineImage(src);
+        info = inline ? registerInline(inline.bytes, inline.mediaType, `inline:${src.length}:${hashString(src)}`) : await resolveImage(resolveRelativePath(chapterDir, src));
+      } catch (err) {
+        // One picture that cannot be used (a decompression bomb, say) loses the picture, not the chapter.
+        console.error('[epub] a picture was left out', err);
+        info = null;
+      }
     }
     if (info) {
       stampImage(img, info);
@@ -598,7 +611,9 @@ export async function sanitizeChapterHtml(
   /** For search: the text is wanted, not the pictures. Nothing is resolved, read or registered for an image, so no blob: URL is made. */
   textOnly = false,
 ): Promise<string> {
-  const doc = new DOMParser().parseFromString(rawHtml, 'text/html');
+  // Markup nested far deeper than any book is hostile (and freezes the HTML parser): keep its text, drop its structure.
+  const markup = exceedsNesting(rawHtml) ? flattenToText(rawHtml) : rawHtml;
+  const doc = new DOMParser().parseFromString(markup, 'text/html');
   prepare?.(doc);
 
   if (!textOnly) {
@@ -728,13 +743,12 @@ export async function openEpub(archive: EpubArchive, fallbackTitle: string): Pro
   if (!archive.has('META-INF/container.xml')) {
     throw new Error('Not a valid EPUB: missing META-INF/container.xml');
   }
-  const decoder = new TextDecoder();
-  const opfPath = findOpfPath(decoder.decode(await archive.read('META-INF/container.xml', MAX_CHAPTER_UNCOMPRESSED_BYTES)));
+  const opfPath = findOpfPath(decodeMarkup(await archive.read('META-INF/container.xml', MAX_CHAPTER_UNCOMPRESSED_BYTES)));
 
   if (!archive.has(opfPath)) {
     throw new Error(`Not a valid EPUB: OPF file not found at ${opfPath}`);
   }
-  const opfXml = decoder.decode(await archive.read(opfPath, MAX_CHAPTER_UNCOMPRESSED_BYTES));
+  const opfXml = decodeMarkup(await archive.read(opfPath, MAX_CHAPTER_UNCOMPRESSED_BYTES));
   const opfDir = dirOf(opfPath);
 
   const { manifest, spineHrefs, fullSpineHrefs, navHref, ncxHref } = parseOpf(opfXml, opfDir);
@@ -804,7 +818,7 @@ export async function openEpub(archive: EpubArchive, fallbackTitle: string): Pro
     if (href === undefined) throw new RangeError(`No chapter ${index} (this book has ${chapterHrefs.length})`);
     try {
       const bytes = await archive.read(href, MAX_CHAPTER_UNCOMPRESSED_BYTES);
-      return await sanitizeChapterHtml(decoder.decode(bytes), dirOf(href), resolveImage, registerInline);
+      return await sanitizeChapterHtml(decodeMarkup(bytes), dirOf(href), resolveImage, registerInline);
     } catch (err) {
       console.error('[epub] failed to parse chapter', href, err);
       return '<p class="chapter-error">[This chapter could not be loaded]</p>';
@@ -819,7 +833,7 @@ export async function openEpub(archive: EpubArchive, fallbackTitle: string): Pro
     const noInline = () => {
       throw new Error('inline images are not resolved for search');
     };
-    return sanitizeChapterHtml(decoder.decode(bytes), dirOf(href), noImages, noInline, undefined, true);
+    return sanitizeChapterHtml(decodeMarkup(bytes), dirOf(href), noImages, noInline, undefined, true);
   }
 
   return {
