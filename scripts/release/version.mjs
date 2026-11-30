@@ -83,8 +83,14 @@ function main(argv) {
   }
   const v = versionFromTag(tag);
   if (check && prev) {
-    const p = versionFromTag(prev);
-    if (v.code <= p.code) {
+    let p = null;
+    try {
+      p = versionFromTag(prev);
+    } catch {
+      // An older tag that is not in this scheme (an experiment): there is nothing meaningful to compare against.
+      console.error(`note: previous tag "${prev}" is not in the release scheme; not compared`);
+    }
+    if (p && v.code <= p.code) {
       console.error(`versionCode ${v.code} (${tag}) is not greater than ${p.code} (${prev}): Google Play and Android reject a version that does not go up`);
       process.exit(1);
     }
