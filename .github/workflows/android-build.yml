@@ -32,6 +32,11 @@ jobs:
       - name: Install web dependencies
         run: npm ci
 
+      # Fails if a production dependency has no known licence or a non-permissive one, or if
+      # THIRD_PARTY_NOTICES.txt / src/generated/thirdPartyLicenses.json are out of date (npm run notices).
+      - name: Check open-source notices and licences
+        run: npm run notices:check
+
       - name: Type check
         run: npx tsc --noEmit -p .
 
@@ -141,6 +146,20 @@ jobs:
 
       - name: Release-test APK - R8 kept the plugin classes and bridge method names
         run: .github/scripts/verify-r8-keeps.sh android/app/build/outputs/apk/releaseTest/app-releaseTest.apk android/app/build/outputs/mapping/releaseTest/mapping.txt
+
+      - name: Release-test APK - contents (web bundle present, no source maps or keys)
+        run: |
+          set -euo pipefail
+          APK="android/app/build/outputs/apk/releaseTest/app-releaseTest.apk"
+          echo "=== Largest entries (uncompressed bytes, compressed bytes, name) ==="
+          unzip -v "$APK" | awk 'NR>3 && NF>=8 { print $1, $3, $8 }' | sort -n -r | head -15
+          entries=$(unzip -Z1 "$APK")
+          grep -qx 'assets/public/index.html' <<<"$entries" || { echo "::error::assets/public/index.html is missing - the web bundle was not packaged"; exit 1; }
+          if grep -qiE '\.map$|\.(jks|keystore|p12|pfx|pem)$' <<<"$entries"; then
+            echo "::error::A source map or key file is in the APK"
+            exit 1
+          fi
+          echo "Confirmed: web bundle present, no source maps or key files ($(grep -c '^assets/public/' <<<"$entries") web assets)"
 
       - name: Release-test APK - native libraries and 16 KB page size
         run: .github/scripts/verify-native-libs.sh android/app/build/outputs/apk/releaseTest/app-releaseTest.apk

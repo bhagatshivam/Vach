@@ -97,22 +97,20 @@ once the secrets and `.github/release-cert.sha256` are both set.
 
 ## Cutting a release
 
-1. Bump `versionName` and `versionCode` in `android/app/build.gradle` on
-   `main`. `versionCode` must be higher than at the previous tag.
-2. Tag the merged commit on `main` with an **annotated** tag; its message
-   becomes the release notes. The tag must be `v` + `versionName`.
+You do not edit a version number anywhere: **the tag is the version**. `versionName` is the tag without its `v`, and `versionCode` is computed from it (the scheme, with examples, is in [release-signing.md](release-signing.md#1-versions-the-git-tag-is-the-only-place-you-write-one)). CI refuses a tag that is not of the form `v1.2.3` or `v1.2.3-rcN` (also `-alphaN`, `-betaN`), is not annotated, is not on `main`, or is not a higher version than the previous tag.
+
+Tag the merged commit on `main` with an **annotated** tag; its message becomes the release notes.
 
 ```bash
 git checkout main
 git pull --ff-only
-grep -E 'versionName|versionCode' android/app/build.gradle   # PowerShell: Select-String 'versionName|versionCode' android/app/build.gradle
-git tag -a v1.9.0 -m "Vach 1.9.0" -m "What changed in this release."
-git push origin v1.9.0
+git tag -a v1.10.0 -m "Vach 1.10.0" -m "What changed in this release."
+git push origin v1.10.0
 ```
 
-A tag with a suffix (`v2.0.0-rc1`, with `versionName "2.0.0-rc1"`) is
-published as a **pre-release**. GitHub's `/releases/latest/download/Vach.apk`
-link ignores pre-releases, so it keeps serving the last stable release.
+The same tag also builds the signed Google Play bundle if the Play upload-key secrets are set (see [release-signing.md](release-signing.md)).
+
+A tag with a suffix (`v2.0.0-rc1`) is published as a **pre-release**. GitHub's `/releases/latest/download/Vach.apk` link ignores pre-releases, so it keeps serving the last stable release.
 
 ## Deleting a bad release
 
@@ -129,4 +127,4 @@ Without `gh`: delete the release on the repository's Releases page, then run
 
 To re-release the same version after fixing something, delete as above,
 merge the fix, and tag the new commit. If the bad APK was already installed
-anywhere, bump `versionCode` instead so the fixed build installs as an update.
+anywhere, tag a new, higher version (for example `v1.10.1`) instead, so the fixed build installs as an update.

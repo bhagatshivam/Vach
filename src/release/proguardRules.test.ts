@@ -129,6 +129,13 @@ describe('manifest policy', () => {
     expect(filters[0][1]).toMatch(/android\.intent\.action\.MAIN/);
     expect(filters[0][1]).not.toMatch(/VIEW|SEND|BROWSABLE|<data/);
   });
+  it('the FileProvider can only share this app\'s own folders, never the shared storage root', () => {
+    const paths = read('android/app/src/main/res/xml/file_paths.xml').replace(/<!--[\s\S]*?-->/g, '');
+    expect(paths).not.toMatch(/<external-path/);
+    expect(paths).not.toMatch(/<root-path/);
+    expect(paths).toMatch(/<external-files-path/);
+    expect(paths).toMatch(/<cache-path/);
+  });
   it('has adaptive icon layers including a monochrome one', () => {
     const icon = read('android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml');
     for (const layer of ['background', 'foreground', 'monochrome']) expect(icon).toContain(`<${layer} `);

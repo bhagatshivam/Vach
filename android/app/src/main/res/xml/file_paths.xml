@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  Only this app's OWN folders can ever be handed out through the FileProvider: its cache, and its app-specific
+  external-files folder (where Capacitor's web view file chooser puts a captured photo, the only caller; this app
+  has no such feature). The Capacitor template's <external-path path="."/> exposed the whole shared storage
+  root and is deliberately not used.
+-->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
-    <external-path name="my_images" path="." />
+    <external-files-path name="my_images" path="." />
     <cache-path name="my_cache_images" path="." />
 </paths>
