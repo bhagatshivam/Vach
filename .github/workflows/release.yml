@@ -48,37 +48,33 @@ jobs:
           fi
           echo "Confirmed: no keystore or key files are tracked"
 
-      - name: Read version from build.gradle
+      - name: Derive version from the tag
         id: version
+        env:
+          TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          gradle=android/app/build.gradle
-          name=$(sed -nE 's/^[[:space:]]*versionName[[:space:]]+"([^"]+)".*/\1/p' "$gradle")
-          code=$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]+([0-9]+).*/\1/p' "$gradle")
-          if [[ -z "$name" || "$name" == *$'\n'* || -z "$code" || "$code" == *$'\n'* ]]; then
-            echo "::error::Expected exactly one versionName and one versionCode in $gradle"
-            exit 1
+          # The tag is the only place a version is written down: versionName is the tag without its "v" and
+          # versionCode is computed from it (scripts/release/version.mjs explains the scheme).
+          if [ "$IS_TAG" = "true" ]; then
+            node scripts/release/version.mjs "$TAG" | tee version.env
+          else
+            node scripts/release/version.mjs --dev | tee version.env
           fi
-          echo "versionName=$name versionCode=$code"
-          echo "name=$name" >> "$GITHUB_OUTPUT"
-          echo "code=$code" >> "$GITHUB_OUTPUT"
+          cat version.env >> "$GITHUB_ENV"
+          # shellcheck disable=SC1091
+          . ./version.env
+          rm version.env
+          echo "name=$VACH_VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$VACH_VERSION_CODE" >> "$GITHUB_OUTPUT"
 
-      - name: Guard - tag matches versionName, is annotated, and is on main
+      - name: Guard - tag is annotated and on main
         if: env.IS_TAG == 'true'
         env:
           TAG: ${{ github.ref_name }}
-          VERSION_NAME: ${{ steps.version.outputs.name }}
         run: |
           set -euo pipefail
-          re='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'
-          if ! [[ "$TAG" =~ $re ]]; then
-            echo "::error::Tag $TAG is not of the form v1.2.3 or v1.2.3-suffix"
-            exit 1
-          fi
-          if [ "${TAG#v}" != "$VERSION_NAME" ]; then
-            echo "::error::Tag $TAG does not match versionName \"$VERSION_NAME\" in android/app/build.gradle (expected tag v$VERSION_NAME)"
-            exit 1
-          fi
+          # (The tag's form, v1.2.3 or v1.2.3-rcN, was already validated when the version was derived.)
           # actions/checkout can turn an annotated tag into a lightweight
           # one locally; re-fetch the real tag object before inspecting it.
           git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
@@ -92,28 +88,21 @@ jobs:
           fi
           mkdir -p "$OUT_DIR"
           git for-each-ref --format='%(contents:subject)%0a%0a%(contents:body)' "refs/tags/$TAG" > "$OUT_DIR/tag-notes.md"
-          echo "Confirmed: $TAG matches versionName $VERSION_NAME, is annotated, and is on main"
+          echo "Confirmed: $TAG is annotated and on main"
 
       - name: Guard - versionCode increased since the previous tag
+        if: env.IS_TAG == 'true'
         env:
-          VERSION_CODE: ${{ steps.version.outputs.code }}
+          TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          prev=$(git describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || true)
+          prev=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$TAG^" 2>/dev/null || true)
           if [ -z "$prev" ]; then
-            echo "No earlier v* tag in this commit's history - nothing to compare versionCode $VERSION_CODE against, skipping"
+            echo "No earlier v* tag in this commit's history - nothing to compare against, skipping"
             exit 0
           fi
-          prev_code=$(git show "$prev:android/app/build.gradle" | sed -nE 's/^[[:space:]]*versionCode[[:space:]]+([0-9]+).*/\1/p' | head -1)
-          if [ -z "$prev_code" ]; then
-            echo "::warning::Could not read versionCode from $prev's build.gradle, skipping"
-            exit 0
-          fi
-          if [ "$VERSION_CODE" -le "$prev_code" ]; then
-            echo "::error::versionCode $VERSION_CODE is not higher than $prev_code from $prev - Android would refuse it as an update"
-            exit 1
-          fi
-          echo "Confirmed: versionCode $VERSION_CODE > $prev_code ($prev)"
+          node scripts/release/version.mjs --check "$TAG" "$prev"
+          echo "Confirmed: $TAG is a higher version than $prev"
 
       - name: Check signing secrets
         id: secrets
@@ -267,6 +256,18 @@ jobs:
       - name: Guard - release package identity
         if: ${{ !cancelled() && steps.apk.outcome == 'success' }}
         run: .github/scripts/verify-apk-identity.sh "$OUT_DIR/Vach.apk" com.vach.reader "Vach"
+
+      - name: Guard - merged manifest policy (exports, backup, cleartext, permissions)
+        if: ${{ !cancelled() && steps.apk.outcome == 'success' }}
+        run: .github/scripts/verify-manifest-policy.sh "$OUT_DIR/Vach.apk" com.vach.reader false
+
+      - name: Guard - R8 kept the plugin classes and bridge method names
+        if: ${{ !cancelled() && steps.apk.outcome == 'success' }}
+        run: .github/scripts/verify-r8-keeps.sh "$OUT_DIR/Vach.apk" android/app/build/outputs/mapping/release/mapping.txt
+
+      - name: Guard - native libraries and 16 KB page size
+        if: ${{ !cancelled() && steps.apk.outcome == 'success' }}
+        run: .github/scripts/verify-native-libs.sh "$OUT_DIR/Vach.apk"
 
       - name: Guard - APK contents (no source maps, keys, or debug flags)
         if: ${{ !cancelled() && steps.apk.outcome == 'success' }}
@@ -437,3 +438,171 @@ jobs:
             --title "Vach ${TAG#v}" \
             --notes-file notes.md \
             "${flags[@]}"
+
+  # ---------------------------------------------------------------------------------------------
+  # Google Play bundle. Runs on a version tag only, and only builds if the four Play upload-key
+  # secrets exist (names below). Without them the job passes after saying so: the GitHub Release
+  # above never depends on it. The .aab is a workflow artifact for YOU to upload in the Play
+  # Console by hand - nothing here talks to Google Play. See docs/release-signing.md.
+  # ---------------------------------------------------------------------------------------------
+  bundle:
+    name: Build signed Play bundle (.aab)
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Check for the Play upload-key secrets
+        id: secrets
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [ -n "$KEYSTORE_B64" ] || missing+=(KEYSTORE_BASE64)
+          [ -n "$STORE_PASSWORD" ] || missing+=(KEYSTORE_PASSWORD)
+          [ -n "$KEY_ALIAS" ] || missing+=(KEY_ALIAS)
+          [ -n "$KEY_PASSWORD" ] || missing+=(KEY_PASSWORD)
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "Play upload-key secrets not set (${missing[*]}): skipping the .aab build."
+            echo "::notice::No .aab built - set KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD (docs/release-signing.md) to enable it."
+            echo "### Play bundle skipped" >> "$GITHUB_STEP_SUMMARY"
+            echo "The Play upload-key secrets are not set (missing: ${missing[*]}). See docs/release-signing.md." >> "$GITHUB_STEP_SUMMARY"
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$STORE_PASSWORD" != "$KEY_PASSWORD" ]; then
+            echo "::error::KEY_PASSWORD must equal KEYSTORE_PASSWORD (PKCS12 keystores have a single password)"
+            exit 1
+          fi
+          echo "present=true" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        if: steps.secrets.outputs.present == 'true'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Derive version from the tag
+        if: steps.secrets.outputs.present == 'true'
+        run: |
+          set -euo pipefail
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          if [ "$(git cat-file -t "refs/tags/$TAG")" != "tag" ]; then
+            echo "::error::Tag $TAG is a lightweight tag; create release tags with: git tag -a $TAG -m \"...\""
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "refs/tags/$TAG^{commit}" origin/main; then
+            echo "::error::Tag $TAG points at a commit that is not on main"
+            exit 1
+          fi
+          node scripts/release/version.mjs "$TAG" | tee -a "$GITHUB_ENV"
+
+      - name: Set up Node
+        if: steps.secrets.outputs.present == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install, type check, lint, test, build web assets
+        if: steps.secrets.outputs.present == 'true'
+        run: |
+          set -euo pipefail
+          npm ci
+          npx tsc --noEmit -p .
+          npm run lint
+          npm run test
+          npm run build
+          npx cap sync android
+
+      - name: Set up JDK
+        if: steps.secrets.outputs.present == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Cache Gradle
+        if: steps.secrets.outputs.present == 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      # Decoded outside the workspace so it can never be swept into an artifact; removed after the build.
+      - name: Decode upload keystore
+        if: steps.secrets.outputs.present == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/vach-upload.jks"
+          echo "VACH_KEYSTORE_FILE=$RUNNER_TEMP/vach-upload.jks" >> "$GITHUB_ENV"
+
+      # Passwords reach Gradle only as environment variables (android/app/build.gradle), never as arguments.
+      - name: Build signed bundle
+        if: steps.secrets.outputs.present == 'true'
+        working-directory: android
+        env:
+          VACH_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          VACH_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          VACH_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew bundleRelease --no-daemon
+
+      - name: Remove upload keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/vach-upload.jks"
+
+      - name: Verify the bundle (signed, not a debug key, no INTERNET, version)
+        if: steps.secrets.outputs.present == 'true'
+        run: |
+          set -euo pipefail
+          AAB=android/app/build/outputs/bundle/release/app-release.aab
+          ls -l "$AAB"
+          out=$(jarsigner -verify -verbose -certs "$AAB" 2>&1 || true)
+          if ! grep -q 'jar verified' <<<"$out"; then
+            echo "$out" | tail -20
+            echo "::error::The bundle is not signed (jarsigner could not verify it)"
+            exit 1
+          fi
+          if grep -qi 'CN=Android Debug' <<<"$out"; then
+            echo "::error::The bundle is signed with an Android debug key"
+            exit 1
+          fi
+          echo "$out" | grep -m3 -E 'Signed by|Owner:|SHA-?256' || true
+          # The permission name sits in the manifest's string table if the permission is declared at all.
+          # (grep -c reads everything, so pipefail cannot be fooled by an early-closing grep -q.)
+          hits=$(unzip -p "$AAB" base/manifest/AndroidManifest.xml | strings | grep -c 'android.permission.INTERNET' || true)
+          if [ "$hits" -ne 0 ]; then
+            echo "::error::android.permission.INTERNET appears in the bundle's manifest"
+            exit 1
+          fi
+          echo "Confirmed: signed with a non-debug key, no INTERNET permission, version $VACH_VERSION_NAME (code $VACH_VERSION_CODE)"
+          {
+            echo "### Play bundle"
+            echo "| Version name | Version code | Bytes |"
+            echo "| :-- | --: | --: |"
+            echo "| $VACH_VERSION_NAME | $VACH_VERSION_CODE | $(stat -c %s "$AAB") |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the bundle
+        if: steps.secrets.outputs.present == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: vach-play-aab-${{ github.ref_name }}
+          path: |
+            android/app/build/outputs/bundle/release/app-release.aab
+            android/app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+          retention-days: 30

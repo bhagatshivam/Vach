@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Vach never opens a network connection (and has no INTERNET permission).
+  This says the same thing at the policy level: no cleartext HTTP, ever, and
+  only the system's own certificate authorities if a connection were ever made.
+  The web view serves the app from https://localhost inside the device.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

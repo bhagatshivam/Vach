@@ -8,6 +8,12 @@ apply plugin: 'org.jetbrains.kotlin.android'
 // unsigned APK; debug builds are unaffected either way. Keystores made by
 // keytool default to PKCS12, which has a single password, so
 // VACH_KEY_PASSWORD must equal VACH_KEYSTORE_PASSWORD.
+//
+// Version comes from the git tag in CI (scripts/release/version.mjs prints
+// VACH_VERSION_NAME / VACH_VERSION_CODE; see docs/release-signing.md). The
+// values below are only the fallback for a plain local build.
+def vachVersionName = System.getenv('VACH_VERSION_NAME') ?: '1.9.0-dev'
+def vachVersionCode = (System.getenv('VACH_VERSION_CODE') ?: '1090099').toInteger()
 def releaseKeystorePath = System.getenv('VACH_KEYSTORE_FILE')
 def hasReleaseSigning = [
     releaseKeystorePath,
@@ -23,8 +29,8 @@ android {
         applicationId "com.vach.reader"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 20
-        versionName "1.9.0"
+        versionCode vachVersionCode
+        versionName vachVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -57,8 +63,28 @@ android {
             if (hasReleaseSigning) {
                 signingConfig signingConfigs.release
             }
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            // R8: shrink + obfuscate the (tiny) Java/Kotlin side. The keep rules
+            // for Capacitor and our own plugins are in proguard-rules.pro;
+            // .github/scripts/verify-r8-keeps.sh checks in CI that the plugin
+            // and method names the JS bridge calls survive.
+            minifyEnabled true
+            // Resource shrinking stays OFF on purpose: Capacitor/Cordova look a
+            // few resources up by name at runtime, the saving would be tens of
+            // KB of a ~6 MB app (nearly all of it is the web bundle and fonts),
+            // and a wrongly removed resource only shows up on a phone.
+            shrinkResources false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+        // The REAL minified release build, signed with the debug key so it can
+        // be installed without the release keystore. Its own package name
+        // (com.vach.reader.releasetest) lets it sit next to both the store
+        // build and the debug build. CI uploads it as "release-test, not for
+        // upload"; it must never be published.
+        releaseTest {
+            initWith release
+            matchingFallbacks = ['release']
+            signingConfig signingConfigs.debug
+            applicationIdSuffix ".releasetest"
         }
     }
 }

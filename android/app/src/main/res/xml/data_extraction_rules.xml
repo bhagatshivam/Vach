@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 12+ (targetSdk 36) backup and device-transfer policy: NOTHING is
+  copied off the phone. Vach promises that nothing leaves the device, and a
+  cloud backup would upload book titles and reading positions to the user's
+  Google account. (Restored folder permissions would not work anyway: SAF
+  grants are bound to this install.) AndroidManifest.xml also sets
+  allowBackup="false"; this file keeps the intent explicit and holds even if
+  that flag is ever flipped by mistake.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" />
+        <exclude domain="file" />
+        <exclude domain="database" />
+        <exclude domain="sharedpref" />
+        <exclude domain="external" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" />
+        <exclude domain="file" />
+        <exclude domain="database" />
+        <exclude domain="sharedpref" />
+        <exclude domain="external" />
+    </device-transfer>
+</data-extraction-rules>
