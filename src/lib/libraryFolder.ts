@@ -54,7 +54,8 @@ function deriveFallbackName(uri: string): string {
 
 interface LibraryFolderPlugin {
   pickFolder(): Promise<{ uri: string }>;
-  pickFiles(): Promise<{ uris: string[] }>;
+  /** `skipped`: picked files the system would not let the app keep access to; `unsupported`: picked files that are not .pdf, .epub or .docx. */
+  pickFiles(): Promise<{ uris: string[]; skipped?: number; unsupported?: number }>;
   scanFolder(options: { uri: string }): Promise<{ name: string; files: LibraryFile[] }>;
   statFile(options: { uri: string }): Promise<{ file: LibraryFile }>;
   getSize(options: { uri: string }): Promise<{ size: number }>;
@@ -116,6 +117,17 @@ async function getSources(): Promise<LibrarySource[]> {
   }
 }
 
+/**
+ * Changes to the list of sources are read-modify-write on one stored value; two in flight at once (a double tap on Add, a pick while a
+ * remove runs) overwrote each other. They now run one after another.
+ */
+let sourceChanges: Promise<unknown> = Promise.resolve();
+function serialized<T>(change: () => Promise<T>): Promise<T> {
+  const run = sourceChanges.then(change, change);
+  sourceChanges = run.catch(() => {});
+  return run;
+}
+
 async function saveSources(sources: LibrarySource[]): Promise<void> {
   await Preferences.set({ key: SOURCES_KEY, value: JSON.stringify(sources) });
 }
@@ -125,37 +137,57 @@ export async function addFolderSource(): Promise<void> {
   const { uri } = await LibraryFolder.pickFolder();
   console.log(LOG_TAG, 'addFolderSource: picked uri =', uri);
 
-  const sources = await getSources();
-  if (sources.some((s) => s.uri === uri)) {
-    console.log(LOG_TAG, 'addFolderSource: uri already a source, skipping');
-    return;
-  }
-  await saveSources([...sources, { type: 'folder', uri }]);
+  await serialized(async () => {
+    const sources = await getSources();
+    if (sources.some((s) => s.uri === uri)) {
+      console.log(LOG_TAG, 'addFolderSource: uri already a source, skipping');
+      return;
+    }
+    await saveSources([...sources, { type: 'folder', uri }]);
+  });
 }
 
-export async function addFileSources(): Promise<void> {
+/** What to tell the user about picked files that were not added (none when everything was), in one sentence. */
+export function describeSkippedPicks(skipped: number | undefined, unsupported: number | undefined): string | null {
+  const parts: string[] = [];
+  if (unsupported && unsupported > 0) parts.push(`${unsupported} file${unsupported === 1 ? ' is' : 's are'} not a .pdf, .epub or .docx`);
+  if (skipped && skipped > 0) parts.push(`the phone would not keep access to ${skipped} file${skipped === 1 ? '' : 's'}`);
+  if (parts.length === 0) return null;
+  const sentence = parts.join(', and ');
+  return `Not added: ${sentence}.`;
+}
+
+/** Returns a sentence about picks that could not be added, or null. */
+export async function addFileSources(): Promise<string | null> {
   console.log(LOG_TAG, 'addFileSources: invoking native pickFiles()');
-  const { uris } = await LibraryFolder.pickFiles();
+  const { uris, skipped, unsupported } = await LibraryFolder.pickFiles();
   console.log(LOG_TAG, 'addFileSources: picked', uris.length, 'file(s)');
-  if (uris.length === 0) return;
+  const problem = describeSkippedPicks(skipped, unsupported);
+  if (uris.length === 0) return problem;
 
-  const sources = await getSources();
-  const existing = new Set(sources.map((s) => s.uri));
-  const additions: LibrarySource[] = uris
-    .filter((uri) => !existing.has(uri))
-    .map((uri) => ({ type: 'file', uri }) as const);
+  await serialized(async () => {
+    const sources = await getSources();
+    const existing = new Set(sources.map((s) => s.uri));
+    // The same file picked twice in one go is one source.
+    const additions: LibrarySource[] = Array.from(new Set(uris))
+      .filter((uri) => !existing.has(uri))
+      .map((uri) => ({ type: 'file', uri }) as const);
 
-  if (additions.length === 0) {
-    console.log(LOG_TAG, 'addFileSources: all picked uris already sources, skipping');
-    return;
-  }
-  await saveSources([...sources, ...additions]);
+    if (additions.length === 0) {
+      console.log(LOG_TAG, 'addFileSources: all picked uris already sources, skipping');
+      return;
+    }
+    await saveSources([...sources, ...additions]);
+  });
+  return problem;
 }
 
 export async function removeSource(uri: string): Promise<void> {
   console.log(LOG_TAG, 'removeSource:', uri);
-  const sources = await getSources();
-  await saveSources(sources.filter((s) => s.uri !== uri));
+  await serialized(async () => {
+    const sources = await getSources();
+    await saveSources(sources.filter((s) => s.uri !== uri));
+  });
 }
 
 /**

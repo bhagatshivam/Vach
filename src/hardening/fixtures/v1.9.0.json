@@ -1,0 +1,21 @@
+{
+  "tag": "v1.9.0",
+  "books": [
+    {
+      "name": "The Long Road.epub",
+      "size": 482113
+    },
+    {
+      "name": "Notes on Water.pdf",
+      "size": 99120
+    }
+  ],
+  "stored": {
+    "reader_settings": "{\"fontFamily\":\"sans\",\"fontSize\":22,\"lineHeight\":1.8,\"theme\":\"night\",\"customBackground\":\"#102030\",\"customText\":\"#eeeeee\"}",
+    "reading_progress_index": "{\"1ocxyeh\":{\"lastOpenedAt\":1795982651262,\"progressFraction\":0.42},\"6itegr\":{\"lastOpenedAt\":1795982651263,\"progressFraction\":0.99}}",
+    "reading_position:1ocxyeh": "{\"anchor\":{\"chapterIndex\":7,\"blockIndex\":12,\"blockFraction\":0.35},\"name\":\"The Long Road.epub\",\"size\":482113,\"savedAt\":1795982651263}",
+    "reading_position:6itegr": "{\"anchor\":{\"chapterIndex\":120,\"blockIndex\":0,\"blockFraction\":0},\"name\":\"Notes on Water.pdf\",\"size\":99120,\"savedAt\":1795982651263}",
+    "library_sources": "[{\"type\":\"folder\",\"uri\":\"content://com.android.externalstorage.documents/tree/primary%3ABooks\"},{\"type\":\"file\",\"uri\":\"content://com.android.providers.downloads.documents/document/42\"}]",
+    "library_sort_mode": "title"
+  }
+}

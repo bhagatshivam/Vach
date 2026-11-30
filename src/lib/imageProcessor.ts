@@ -35,6 +35,14 @@ export const MAX_DECODE_PIXELS = 120_000_000;
 /** Largest image the reader will take from an archive (matches epub.ts). */
 export const MAX_IMAGE_BYTES = 20 * MIB;
 
+/** A picture whose header declares more pixels than MAX_DECODE_PIXELS is not shown at all: the browser would decode the whole of it. */
+export class ImageTooLargeError extends Error {
+  constructor(width: number, height: number) {
+    super(`A picture of ${width} x ${height} pixels is too large to show.`);
+    this.name = 'ImageTooLargeError';
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Which blob: URLs are ours
 // ---------------------------------------------------------------------------
@@ -270,6 +278,7 @@ export class ImageStore {
     if (known) return this.describeEntry(known);
 
     const header = sniffImage(bytes);
+    if (header && header.format !== 'svg' && header.width * header.height > MAX_DECODE_PIXELS) throw new ImageTooLargeError(header.width, header.height);
     const mime = header?.mime ?? (mediaTypeHint.startsWith('image/') ? mediaTypeHint : 'application/octet-stream');
     const { width, devicePixelRatio } = this.deps.viewport();
     // The width the picture is shown at now. (An image prepared in portrait stays that size if the phone is

@@ -8,6 +8,7 @@
 // spine) gets one "Section N" entry per chapter, built from the chapter count
 // alone.
 
+import { decodeMarkup } from './textDecode';
 import type { EpubArchive } from './epub';
 import { dirOf, fragmentOf, resolveRelativePath } from './epubPath';
 import { cleanTocTitle, fallbackToc, type TocItem } from './toc';
@@ -181,7 +182,7 @@ export function resolveTocEntries(raw: readonly RawTocEntry[], tocFilePath: stri
 async function readText(archive: Pick<EpubArchive, 'has' | 'read'>, path: string | null): Promise<string | null> {
   if (!path || !archive.has(path)) return null;
   try {
-    return new TextDecoder().decode(await archive.read(path, MAX_TOC_BYTES));
+    return decodeMarkup(await archive.read(path, MAX_TOC_BYTES));
   } catch (err) {
     console.error('[epub] could not read the table of contents', path, err);
     return null;

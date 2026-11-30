@@ -19,6 +19,7 @@ import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.ActivityCallback
 import com.getcapacitor.annotation.CapacitorPlugin
+import java.util.concurrent.Executors
 
 private const val TAG = "LibraryFolderPlugin"
 // "docx" is the Word format (OOXML); the legacy binary ".doc" is deliberately not listed.
@@ -35,6 +36,11 @@ private val SUPPORTED_EXTENSIONS = setOf("pdf", "epub", "docx")
 // worst-case OOM exposure. The JS side normally asks for 1 MiB; this is
 // only the hard ceiling.
 private const val MAX_CHUNK_BYTES = 4 * 1024 * 1024
+
+// Bounds on a folder scan: how deep it descends and how many directory entries it will look at in all. A provider that lists a folder inside itself
+// (or a library of millions of files) must end in an answer, not a scan that never finishes.
+private const val MAX_SCAN_DEPTH = 24
+private const val MAX_SCAN_ENTRIES = 250_000
 
 /**
  * Validates that [uri] is a content:// URI this app currently holds a
@@ -85,6 +91,9 @@ private fun isWithinGrantedTree(grantedTreeUri: Uri, candidateUri: Uri): Boolean
     return try {
         val treeDocId = DocumentsContract.getTreeDocumentId(grantedTreeUri)
         val candidateDocId = DocumentsContract.getDocumentId(candidateUri)
+        // "<tree>/../elsewhere" starts with "<tree>/" but is not inside the tree: a document id that climbs out is never accepted, whatever the
+        // provider would do with it.
+        if (candidateDocId.split('/').any { it == ".." || it == "." }) return false
         candidateDocId == treeDocId || candidateDocId.startsWith("$treeDocId/")
     } catch (e: Exception) {
         false
@@ -237,6 +246,8 @@ class LibraryFolderPlugin : Plugin() {
         Log.d(TAG, "handleFilesPicked() picked ${uris.size} uri(s)")
 
         val accepted = mutableListOf<String>()
+        var unsupported = 0
+        var skipped = 0
         for (uri in uris) {
             val name = DocumentFile.fromSingleUri(context, uri)?.name
             if (name == null) {
@@ -247,6 +258,7 @@ class LibraryFolderPlugin : Plugin() {
             val extension = name.substringAfterLast('.', "").lowercase()
             if (extension !in SUPPORTED_EXTENSIONS) {
                 Log.d(TAG, "handleFilesPicked() skipping unsupported file: $name")
+                unsupported++
                 continue
             }
 
@@ -257,12 +269,15 @@ class LibraryFolderPlugin : Plugin() {
                 accepted.add(uri.toString())
             } catch (e: Exception) {
                 Log.e(TAG, "handleFilesPicked() takePersistableUriPermission failed for $uri", e)
+                skipped++ // reported to the app, which says so
             }
         }
         Log.d(TAG, "handleFilesPicked() accepted ${accepted.size} of ${uris.size} picked file(s)")
 
         val ret = JSObject()
         ret.put("uris", JSArray(accepted))
+        ret.put("skipped", skipped)
+        ret.put("unsupported", unsupported)
         call.resolve(ret)
     }
 
@@ -457,6 +472,10 @@ class LibraryFolderPlugin : Plugin() {
         call.resolve(ret)
     }
 
+    // A scan can take a while on a big library; it runs on its own thread so that reading a book (readChunk, on Capacitor's one plugin thread) never
+    // waits for it.
+    private val scanExecutor = Executors.newSingleThreadExecutor()
+
     @PluginMethod
     fun scanFolder(call: PluginCall) {
         val uriString = call.getString("uri")
@@ -475,50 +494,83 @@ class LibraryFolderPlugin : Plugin() {
         }
 
         try {
-            // DocumentFile.fromTreeUri throws IllegalArgumentException for a
-            // Uri that isn't actually a tree Uri (malformed input) - this
-            // method's whole body needs to tolerate that rather than crash,
-            // same as any other unexpected provider failure here.
-            val root = DocumentFile.fromTreeUri(context, treeUri)
-            if (root == null || !root.isDirectory) {
-                Log.e(TAG, "scanFolder() folder no longer accessible: $uriString")
-                call.reject("Folder is no longer accessible")
-                return
+            scanExecutor.execute {
+                try {
+                    // DocumentFile.fromTreeUri throws IllegalArgumentException for a Uri that isn't actually a tree Uri (malformed
+                    // input) - the whole body tolerates that rather than crash, same as any other unexpected provider failure here.
+                    val root = DocumentFile.fromTreeUri(context, treeUri)
+                    if (root == null || !root.isDirectory) {
+                        Log.e(TAG, "scanFolder() folder no longer accessible: $uriString")
+                        call.reject("Folder is no longer accessible")
+                        return@execute
+                    }
+
+                    val results = JSArray()
+                    val visited = IntArray(1)
+                    collectLibraryFiles(treeUri, DocumentsContract.getTreeDocumentId(treeUri), "", results, 0, visited)
+                    Log.d(TAG, "scanFolder() found ${results.length()} matching file(s) among ${visited[0]} entries")
+
+                    val ret = JSObject()
+                    ret.put("name", root.name ?: uriString)
+                    ret.put("files", results)
+                    call.resolve(ret)
+                } catch (t: Throwable) {
+                    Log.e(TAG, "scanFolder() failed for $uriString", t)
+                    call.reject("Folder is no longer accessible")
+                }
             }
-
-            val results = JSArray()
-            collectLibraryFiles(root, "", results)
-            Log.d(TAG, "scanFolder() found ${results.length()} matching file(s)")
-
-            val ret = JSObject()
-            ret.put("name", root.name ?: uriString)
-            ret.put("files", results)
-            call.resolve(ret)
         } catch (t: Throwable) {
-            Log.e(TAG, "scanFolder() failed for $uriString", t)
+            Log.e(TAG, "scanFolder() could not start the scan for $uriString", t)
             call.reject("Folder is no longer accessible")
         }
     }
 
-    private fun collectLibraryFiles(dir: DocumentFile, relativePath: String, results: JSArray) {
-        for (entry in dir.listFiles()) {
-            val name = entry.name ?: continue
-            val entryPath = if (relativePath.isEmpty()) name else "$relativePath/$name"
+    override fun handleOnDestroy() {
+        scanExecutor.shutdownNow()
+        super.handleOnDestroy()
+    }
 
-            if (entry.isDirectory) {
-                collectLibraryFiles(entry, entryPath, results)
-                continue
+    /**
+     * Lists one directory with ONE query (id, name, type, size of every child) instead of DocumentFile.listFiles(), whose entries each ask the provider
+     * again for their name, type and length - three or four binder calls per file, minutes for a library of 50,000. Depth and the number of entries looked
+     * at are bounded.
+     */
+    private fun collectLibraryFiles(treeUri: Uri, parentDocumentId: String, relativePath: String, results: JSArray, depth: Int, visited: IntArray) {
+        if (depth > MAX_SCAN_DEPTH || visited[0] >= MAX_SCAN_ENTRIES) return
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocumentId)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_SIZE,
+        )
+        val subfolders = mutableListOf<Pair<String, String>>()
+        context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+            while (cursor.moveToNext()) {
+                if (visited[0] >= MAX_SCAN_ENTRIES) break
+                visited[0]++
+                val documentId = cursor.getString(0) ?: continue
+                val name = cursor.getString(1) ?: continue
+                val mimeType = cursor.getString(2)
+                val entryPath = if (relativePath.isEmpty()) name else "$relativePath/$name"
+
+                if (mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
+                    // Descended into after this cursor is closed: one open cursor at a time, however deep the library goes.
+                    subfolders.add(Pair(documentId, entryPath))
+                    continue
+                }
+
+                val extension = name.substringAfterLast('.', "").lowercase()
+                if (extension !in SUPPORTED_EXTENSIONS) continue
+
+                val file = JSObject()
+                file.put("name", name)
+                file.put("uri", DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId).toString())
+                file.put("path", entryPath)
+                file.put("size", if (cursor.isNull(3)) 0L else cursor.getLong(3))
+                results.put(file)
             }
-
-            val extension = name.substringAfterLast('.', "").lowercase()
-            if (extension !in SUPPORTED_EXTENSIONS) continue
-
-            val file = JSObject()
-            file.put("name", name)
-            file.put("uri", entry.uri.toString())
-            file.put("path", entryPath)
-            file.put("size", entry.length())
-            results.put(file)
         }
+        for ((documentId, path) in subfolders) collectLibraryFiles(treeUri, documentId, path, results, depth + 1, visited)
     }
 }

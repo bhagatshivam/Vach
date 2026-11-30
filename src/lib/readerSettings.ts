@@ -69,7 +69,14 @@ function validateReaderSettings(raw: Partial<ReaderSettings>): ReaderSettings {
 }
 
 export async function getReaderSettings(): Promise<ReaderSettings> {
-  const { value } = await Preferences.get({ key: SETTINGS_KEY });
+  let value: string | null;
+  try {
+    ({ value } = await Preferences.get({ key: SETTINGS_KEY }));
+  } catch (err) {
+    // Storage that cannot be read is no reason to stop the app: it starts with the defaults.
+    console.error('[readerSettings] could not read the saved settings', err);
+    return DEFAULT_READER_SETTINGS;
+  }
   if (!value) return DEFAULT_READER_SETTINGS;
   try {
     const parsed = JSON.parse(value) as Partial<ReaderSettings>;

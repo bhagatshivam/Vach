@@ -16,7 +16,7 @@
 import JSZip from 'jszip';
 import { archiveFromJSZip, openEpub, type EpubBook } from './epub';
 import { createFileSource, readAll, type ReadOptions } from './fileBridge';
-import { openZip } from './zipReader';
+import { ZipFormatError, openZip } from './zipReader';
 
 const MIB = 1024 * 1024;
 
@@ -52,7 +52,13 @@ export async function openEpubFile(
 
   if (source.size <= wholeFileMax) {
     const bytes = await readAll(uri, { ...options, knownSize: source.size });
-    const zip = await JSZip.loadAsync(bytes);
+    let zip: JSZip;
+    try {
+      zip = await JSZip.loadAsync(bytes);
+    } catch {
+      // JSZip's own wording ("Corrupted zip: can't find end of central directory") is for developers.
+      throw new ZipFormatError('This file is not a readable EPUB: it looks corrupt or cut short.');
+    }
     return openEpub(archiveFromJSZip(zip), fallbackTitle);
   }
 

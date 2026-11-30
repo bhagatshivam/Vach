@@ -131,8 +131,9 @@ function validateProgressEntry(raw: unknown): ProgressEntry | null {
 }
 
 function validateProgressIndex(raw: unknown): ProgressIndex {
-  if (!raw || typeof raw !== 'object') return {};
-  const result: ProgressIndex = {};
+  // No prototype: a stored key such as "__proto__" or "constructor" is only ever a book key, never a way to reach Object.prototype.
+  const result: ProgressIndex = Object.create(null);
+  if (!raw || typeof raw !== 'object') return result;
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
     const entry = validateProgressEntry(value);
     if (entry) result[key] = entry;
@@ -150,7 +151,7 @@ let indexLoadPromise: Promise<ProgressIndex> | null = null;
 async function loadIndexInternal(): Promise<ProgressIndex> {
   if (indexCache) return indexCache;
   if (!indexLoadPromise) {
-    indexLoadPromise = (async () => {
+    const attempt = (async () => {
       const { value } = await Preferences.get({ key: INDEX_KEY });
       let parsed: unknown = null;
       if (value) {
@@ -163,6 +164,12 @@ async function loadIndexInternal(): Promise<ProgressIndex> {
       indexCache = validateProgressIndex(parsed);
       return indexCache;
     })();
+    indexLoadPromise = attempt;
+    // A failed read (a transient storage error) must not be remembered: the next call tries again instead of failing for the rest of the
+    // session, which would stop every reading position and progress from being saved.
+    attempt.catch(() => {
+      if (indexLoadPromise === attempt) indexLoadPromise = null;
+    });
   }
   return indexLoadPromise;
 }
