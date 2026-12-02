@@ -53,7 +53,7 @@
   flex: 1;
   min-width: 0;
   box-sizing: border-box;
-  height: 40px;
+  height: 48px;
   padding: 0 12px;
   border-radius: 10px;
   border: 1px solid rgba(128, 128, 128, 0.45);
@@ -65,12 +65,12 @@
 
 .search-input::placeholder {
   color: inherit;
-  opacity: 0.55;
+  opacity: 0.75;
 }
 
 .search-close {
-  width: 40px;
-  height: 40px;
+  width: 48px;
+  height: 48px;
   flex-shrink: 0;
   border: 0;
   border-radius: 10px;
@@ -142,6 +142,7 @@
 .search-result {
   display: block;
   width: 100%;
+  min-height: 48px;
   padding: 9px 16px;
   border: 0;
   background: transparent;
@@ -183,8 +184,8 @@
 }
 
 .search-nav button {
-  min-width: 40px;
-  height: 36px;
+  min-width: 48px;
+  height: 48px;
   padding: 0 8px;
   border: 0;
   border-radius: 999px;

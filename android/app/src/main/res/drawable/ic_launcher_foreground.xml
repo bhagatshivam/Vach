@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Vach adaptive-icon foreground: an open book, kept inside the 66dp safe zone of the 108dp canvas. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M52,38 C45,34 36,33 29,35 L29,71 C36,69 45,70 52,74 Z M56,38 C63,34 72,33 79,35 L79,71 C72,69 63,70 56,74 Z" />
+</vector>

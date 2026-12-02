@@ -1435,7 +1435,7 @@ export default function ReaderScreen({ file, onBack, overlayCloseRef }: ReaderSc
               &#9776;
             </button>
           )}
-          <button className="icon-button" onClick={toggleSettings}>
+          <button className="icon-button" onClick={toggleSettings} aria-label="Aa, reading settings" aria-expanded={showSettings}>
             Aa
           </button>
         </div>
@@ -1450,6 +1450,7 @@ export default function ReaderScreen({ file, onBack, overlayCloseRef }: ReaderSc
                 <button
                   key={option.id}
                   className={settings.fontFamily === option.id ? 'active' : ''}
+                  aria-pressed={settings.fontFamily === option.id}
                   style={{ fontFamily: option.stack }}
                   onClick={() => updateSettings({ fontFamily: option.id })}
                 >
@@ -1462,11 +1463,11 @@ export default function ReaderScreen({ file, onBack, overlayCloseRef }: ReaderSc
           <div className="setting-row">
             <span>Size</span>
             <div className="setting-options">
-              <button onClick={() => updateSettings({ fontSize: Math.max(FONT_SIZE_MIN, settings.fontSize - 1) })}>
+              <button aria-label="A-, smaller text" onClick={() => updateSettings({ fontSize: Math.max(FONT_SIZE_MIN, settings.fontSize - 1) })}>
                 A-
               </button>
               <span className="setting-value">{settings.fontSize}px</span>
-              <button onClick={() => updateSettings({ fontSize: Math.min(FONT_SIZE_MAX, settings.fontSize + 1) })}>
+              <button aria-label="A+, larger text" onClick={() => updateSettings({ fontSize: Math.min(FONT_SIZE_MAX, settings.fontSize + 1) })}>
                 A+
               </button>
             </div>
@@ -1476,6 +1477,7 @@ export default function ReaderScreen({ file, onBack, overlayCloseRef }: ReaderSc
             <span>Line height</span>
             <div className="setting-options">
               <button
+                aria-label="Less line spacing"
                 onClick={() =>
                   updateSettings({ lineHeight: Math.max(LINE_HEIGHT_MIN, +(settings.lineHeight - 0.1).toFixed(1)) })
                 }
@@ -1484,6 +1486,7 @@ export default function ReaderScreen({ file, onBack, overlayCloseRef }: ReaderSc
               </button>
               <span className="setting-value">{settings.lineHeight.toFixed(1)}</span>
               <button
+                aria-label="More line spacing"
                 onClick={() =>
                   updateSettings({ lineHeight: Math.min(LINE_HEIGHT_MAX, +(settings.lineHeight + 0.1).toFixed(1)) })
                 }
@@ -1500,6 +1503,7 @@ export default function ReaderScreen({ file, onBack, overlayCloseRef }: ReaderSc
                 <button
                   key={theme}
                   className={settings.theme === theme ? 'active' : ''}
+                  aria-pressed={settings.theme === theme}
                   onClick={() => updateSettings({ theme })}
                 >
                   {theme[0].toUpperCase() + theme.slice(1)}

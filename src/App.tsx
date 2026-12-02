@@ -4,10 +4,11 @@ import './App.css';
 import './frame.css';
 import LibraryScreen from './screens/LibraryScreen';
 import ReaderScreen from './screens/ReaderScreen';
+import AboutScreen from './screens/AboutScreen';
 import ReaderErrorBoundary from './ReaderErrorBoundary';
 import type { LibraryFile } from './lib/libraryFolder';
 
-type Screen = { name: 'library' } | { name: 'reader'; file: LibraryFile };
+type Screen = { name: 'library' } | { name: 'about' } | { name: 'reader'; file: LibraryFile };
 
 function App() {
   const [screen, setScreen] = useState<Screen>({ name: 'library' });
@@ -32,8 +33,8 @@ function App() {
         sheetCloseRef.current();
         return;
       }
-      if (screenRef.current.name === 'reader') {
-        console.log('[App] hardware back button: leaving reader, returning to library');
+      if (screenRef.current.name === 'reader' || screenRef.current.name === 'about') {
+        console.log('[App] hardware back button: leaving reader/about, returning to library');
         setScreen({ name: 'library' });
       } else {
         console.log('[App] hardware back button: already at library, exiting app');
@@ -55,7 +56,11 @@ function App() {
     );
   }
 
-  return <LibraryScreen onOpenBook={(file) => setScreen({ name: 'reader', file })} sheetCloseRef={sheetCloseRef} />;
+  if (screen.name === 'about') {
+    return <AboutScreen onBack={() => setScreen({ name: 'library' })} />;
+  }
+
+  return <LibraryScreen onOpenBook={(file) => setScreen({ name: 'reader', file })} onOpenAbout={() => setScreen({ name: 'about' })} sheetCloseRef={sheetCloseRef} />;
 }
 
 export default App;

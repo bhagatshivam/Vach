@@ -1,0 +1,24 @@
+N: android=http://schemas.android.com/apk/res/android (line=2)
+  E: manifest (line=2)
+    A: http://schemas.android.com/apk/res/android:versionCode(0x0101021b)=1090099
+    A: package="com.vach.reader" (Raw: "com.vach.reader")
+    E: uses-permission (line=9)
+      A: http://schemas.android.com/apk/res/android:name(0x01010003)="com.vach.reader.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" (Raw: "com.vach.reader.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+    E: application (line=12)
+      A: http://schemas.android.com/apk/res/android:allowBackup(0x01010280)=false
+      A: http://schemas.android.com/apk/res/android:usesCleartextTraffic(0x010104ec)=true
+      A: http://schemas.android.com/apk/res/android:dataExtractionRules(0x010104ee)=@0x7f100001
+      A: http://schemas.android.com/apk/res/android:networkSecurityConfig(0x01010527)=@0x7f100002
+      E: activity (line=22)
+        A: http://schemas.android.com/apk/res/android:name(0x01010003)="com.vach.reader.MainActivity" (Raw: "com.vach.reader.MainActivity")
+        A: http://schemas.android.com/apk/res/android:exported(0x01010010)=true
+        E: intent-filter (line=30)
+          E: action (line=31)
+            A: http://schemas.android.com/apk/res/android:name(0x01010003)="android.intent.action.MAIN" (Raw: "android.intent.action.MAIN")
+      E: provider (line=40)
+        A: http://schemas.android.com/apk/res/android:name(0x01010003)="androidx.core.content.FileProvider" (Raw: "androidx.core.content.FileProvider")
+        A: http://schemas.android.com/apk/res/android:exported(0x01010010)=false
+      E: receiver (line=50)
+        A: http://schemas.android.com/apk/res/android:name(0x01010003)="androidx.profileinstaller.ProfileInstallReceiver" (Raw: "androidx.profileinstaller.ProfileInstallReceiver")
+        A: http://schemas.android.com/apk/res/android:permission(0x01010006)="android.permission.DUMP" (Raw: "android.permission.DUMP")
+        A: http://schemas.android.com/apk/res/android:exported(0x01010010)=true

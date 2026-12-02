@@ -1,0 +1,10 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!--
+  Release-test build only (minified like the store build, signed with the
+  debug key, package com.vach.reader.releasetest): a different launcher label
+  so it can never be mistaken for the store build. See app/build.gradle.
+-->
+<resources>
+    <string name="app_name">Vach RT</string>
+    <string name="title_activity_main">Vach RT</string>
+</resources>

@@ -28,3 +28,13 @@ dist-ssr
 *.keystore
 *.p12
 *.pfx
+
+# More signing material and secrets - never commit these either (a CI guard fails the release if one is tracked)
+*.pem
+*.b64
+*.pepk
+keystore.properties
+upload-key*
+vach-upload*
+vach-release*
+play-service-account*.json

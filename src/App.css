@@ -35,12 +35,16 @@
 
 .status {
   color: var(--text);
-  opacity: 0.7;
+  opacity: 0.8;
 }
 
 .error {
-  color: var(--danger);
-  padding: 0 16px;
+  /* The theme's text colour (the red alone fails contrast on dark themes); the red bar and the weight carry the meaning. */
+  color: inherit;
+  font-weight: 600;
+  margin: 8px 16px 0;
+  padding: 0 0 0 10px;
+  border-left: 3px solid var(--danger);
 }
 
 .reader-error-screen {
@@ -60,7 +64,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 20px 16px 14px;
+  /* Wraps rather than pushing the gear off a 320 dp screen, or off any screen at a large font size. */
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 12px 16px 8px;
   border-bottom: 1px solid rgba(128, 128, 128, 0.25);
 }
 
@@ -78,14 +85,15 @@
 
 .wordmark .latin {
   font-size: 12px;
-  opacity: 0.5;
+  opacity: 0.8;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
 .icon-btn {
-  width: 38px;
-  height: 38px;
+  /* 48 x 48 dp: the Android accessibility guideline for a touch target. */
+  width: 48px;
+  height: 48px;
   border-radius: 10px;
   border: 1px solid rgba(128, 128, 128, 0.35);
   background: transparent;
@@ -105,6 +113,7 @@
 /* Permission/scan-failure banner */
 
 .perm-banner {
+  flex-wrap: wrap;
   margin: 10px 16px 0;
   padding: 10px 12px;
   border-radius: 10px;
@@ -117,13 +126,16 @@
 }
 
 .perm-banner strong {
-  color: var(--danger);
+  /* The theme's own text colour: the red only tints the banner, so the words keep their contrast in every theme. */
+  font-weight: 700;
 }
 
 .banner-remove-btn {
   flex-shrink: 0;
   margin-left: auto;
-  padding: 6px 10px;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 6px 12px;
   border-radius: 6px;
   border: 1px solid rgba(128, 128, 128, 0.35);
   background: transparent;
@@ -147,7 +159,7 @@
 
 .empty-state .glyph {
   font-size: 40px;
-  opacity: 0.35;
+  opacity: 0.6;
 }
 
 .empty-state h2 {
@@ -158,7 +170,7 @@
 .empty-state p {
   margin: 0;
   font-size: 13.5px;
-  opacity: 0.6;
+  opacity: 0.8;
   max-width: 32ch;
   line-height: 1.5;
 }
@@ -174,21 +186,24 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 /* A visible "add" entry point next to the gear, so adding books is not hidden in the sheet. */
 .add-btn {
   width: auto;
-  padding: 0 12px;
+  min-width: 48px;
+  padding: 0 14px;
   font-size: 14px;
   font-weight: 600;
 }
 
 .primary-btn {
+  min-height: 48px;
   padding: 11px 20px;
   border-radius: 10px;
   border: none;
-  background: var(--accent);
+  background: #6d28d9; /* white text on it is 7:1 */
   color: #fff;
   font-size: 14.5px;
   font-weight: 600;
@@ -205,7 +220,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 14px;
+  padding: 0 14px;
   border-radius: 12px;
   border: 1px solid rgba(128, 128, 128, 0.3);
   opacity: 0.95;
@@ -219,6 +234,8 @@
 .search-box input {
   flex: 1;
   min-width: 0;
+  /* The field fills the 48 dp box, so the whole box is the touch target. */
+  height: 46px;
   border: none;
   background: transparent;
   color: inherit;
@@ -228,7 +245,7 @@
 
 .search-box input::placeholder {
   color: inherit;
-  opacity: 0.55;
+  opacity: 0.75;
 }
 
 .clear-btn {
@@ -236,11 +253,15 @@
   border: none;
   background: transparent;
   color: inherit;
-  opacity: 0.6;
-  font-size: 18px;
+  opacity: 0.8;
+  font-size: 22px;
   line-height: 1;
   cursor: pointer;
-  padding: 0 2px;
+  /* A 48 x 48 touch target that still sits inside the search box's own height. */
+  width: 48px;
+  height: 48px;
+  margin: -14px -16px -14px -8px;
+  padding: 0;
 }
 
 /* Scanning indicator */
@@ -251,7 +272,7 @@
   border-radius: 10px;
   border: 1px solid rgba(128, 128, 128, 0.25);
   font-size: 12.5px;
-  opacity: 0.7;
+  opacity: 0.85;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -276,6 +297,8 @@
 
 .list-toolbar {
   display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
   align-items: center;
   justify-content: space-between;
   padding: 14px 16px 6px;
@@ -283,22 +306,26 @@
 }
 
 .list-toolbar .count {
-  opacity: 0.55;
+  opacity: 0.8;
 }
 
 .sort-toggle {
   display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   border-radius: 8px;
   border: 1px solid rgba(128, 128, 128, 0.3);
   overflow: hidden;
 }
 
 .sort-toggle button {
-  padding: 5px 10px;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0 12px;
   border: none;
   background: transparent;
   color: inherit;
-  opacity: 0.6;
+  opacity: 0.8;
   font-size: 12px;
   cursor: pointer;
 }
@@ -308,10 +335,9 @@
 }
 
 .sort-toggle button.active {
-  background: rgba(124, 58, 237, 0.16);
-  color: #7c3aed;
+  background: rgba(124, 58, 237, 0.28);
   opacity: 1;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 /* "Continue reading" - above the search box, the single most-recently-opened
@@ -320,8 +346,10 @@
 .continue-reading {
   display: flex;
   align-items: baseline;
-  gap: 8px;
-  width: 100%;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  /* Stretches inside the column; it used to be width: 100% PLUS side margins, which pushed it 32 px past the right edge. */
+  min-height: 48px;
   margin: 10px 16px 0;
   padding: 10px 14px;
   border-radius: 10px;
@@ -339,7 +367,8 @@
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: #7c3aed;
+  color: inherit;
+  opacity: 0.85;
 }
 
 .continue-title {
@@ -356,7 +385,7 @@
 .continue-progress {
   flex-shrink: 0;
   font-size: 12px;
-  opacity: 0.6;
+  opacity: 0.8;
 }
 
 .book-list {
@@ -368,15 +397,28 @@
 }
 
 .book-row {
+  display: block;
+  padding: 0;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.18);
+}
+
+/* The whole row is one button (min 48 dp tall by its padding and content). */
+.book-row-main {
   display: flex;
   align-items: center;
+  width: 100%;
+  min-height: 48px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
   gap: 12px;
   /* Fixed-ish height (padding + one-line title + one-line subtitle, both
      clamped to a single line by ellipsis below) keeps row height constant
      regardless of content, which matters once this list holds a few
      thousand rows. */
   padding: 12px 4px;
-  border-bottom: 1px solid rgba(128, 128, 128, 0.18);
   cursor: pointer;
 }
 
@@ -384,7 +426,7 @@
   border-bottom: none;
 }
 
-.book-row:active {
+.book-row-main:active {
   opacity: 0.7;
 }
 
@@ -398,19 +440,21 @@
   background: rgba(128, 128, 128, 0.18);
 }
 
+.fmt-badge {
+  /* The format is told by the letters and the tint; the letters stay in the theme's own text colour so they are readable in every theme. */
+  color: inherit;
+}
+
 .fmt-badge.epub {
-  background: rgba(124, 58, 237, 0.18);
-  color: #7c3aed;
+  background: rgba(124, 58, 237, 0.28);
 }
 
 .fmt-badge.pdf {
-  background: rgba(185, 28, 28, 0.16);
-  color: var(--danger);
+  background: rgba(185, 28, 28, 0.26);
 }
 
 .fmt-badge.docx {
-  background: rgba(37, 99, 235, 0.16);
-  color: #2563eb;
+  background: rgba(37, 99, 235, 0.26);
 }
 
 .book-main {
@@ -432,7 +476,7 @@
 
 .book-meta {
   font-size: 12px;
-  opacity: 0.55;
+  opacity: 0.8;
 }
 
 .progress-track {
@@ -456,13 +500,13 @@
 }
 
 .chev {
-  opacity: 0.3;
+  opacity: 0.8;
   font-size: 14px;
   flex-shrink: 0;
 }
 
 .empty {
-  opacity: 0.6;
+  opacity: 0.8;
   padding: 0 16px;
 }
 
@@ -506,10 +550,11 @@
 }
 
 .sheet-actions button {
+  min-height: 48px;
   padding: 10px 16px;
   border-radius: 8px;
   border: 1px solid rgba(128, 128, 128, 0.35);
-  background: var(--accent);
+  background: #6d28d9; /* white text on it is 7:1 (the theme-dependent --accent is too light in dark mode) */
   color: #fff;
   font-size: 14px;
   cursor: pointer;
@@ -537,7 +582,7 @@
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  opacity: 0.6;
+  opacity: 0.8;
   flex-shrink: 0;
 }
 
@@ -551,7 +596,9 @@
 
 .remove-button {
   flex-shrink: 0;
-  padding: 6px 10px;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 6px 12px;
   border-radius: 6px;
   border: 1px solid rgba(128, 128, 128, 0.35);
   background: transparent;
@@ -587,7 +634,7 @@
   justify-content: space-between;
   gap: 8px;
   /* Starts at the very top of the screen, so its themed background also fills the status bar. */
-  padding: calc(12px + var(--sat)) max(16px, var(--sar)) 12px max(16px, var(--sal));
+  padding: calc(5px + var(--sat)) max(16px, var(--sar)) 5px max(16px, var(--sal));
   border-bottom: 1px solid rgba(128, 128, 128, 0.25);
   transition:
     opacity 0.25s ease,
@@ -618,6 +665,8 @@
 }
 
 .icon-button {
+  min-width: 48px;
+  min-height: 48px;
   padding: 8px 12px;
   border-radius: 8px;
   border: 1px solid rgba(128, 128, 128, 0.35);
@@ -666,6 +715,8 @@
 }
 
 .setting-options button {
+  min-width: 48px;
+  min-height: 48px;
   padding: 6px 10px;
   border-radius: 6px;
   border: 1px solid rgba(128, 128, 128, 0.35);
@@ -691,6 +742,12 @@
   align-items: center;
   gap: 4px;
   font-size: 12px;
+}
+
+.setting-options input[type='color'] {
+  min-width: 48px;
+  min-height: 48px;
+  padding: 2px;
 }
 
 .reader-content {
@@ -766,7 +823,7 @@
 .restore-progress {
   margin: 0;
   font-size: 13px;
-  opacity: 0.6;
+  opacity: 0.8;
 }
 
 .restore-skip-btn {
@@ -1171,7 +1228,7 @@
    rest of the book. */
 .reader-content .chapter-error {
   font-style: italic;
-  opacity: 0.55;
+  opacity: 0.8;
   font-size: 0.9em;
   text-align: center;
 }
@@ -1181,7 +1238,7 @@
    indicator, not a hard wall, so scrolling ahead of the parser never looks
    like a frozen app. */
 .loading-more {
-  opacity: 0.55;
+  opacity: 0.8;
   font-size: 0.9em;
   text-align: center;
   padding: 24px 0;
@@ -1278,4 +1335,142 @@
   width: 100%;
   height: auto;
   margin: 0;
+}
+
+/* Sheet: link to the About screen */
+
+.sheet-about {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  margin-top: 16px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  background: transparent;
+  color: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* About screen (version, privacy, open-source licences). Same themed full-bleed shell as the library. */
+
+.about-header {
+  gap: 8px;
+  justify-content: flex-start;
+}
+
+.about-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.about-section {
+  padding: 16px 16px 8px;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.18);
+}
+
+.about-heading {
+  margin: 0 0 8px;
+  font-size: 17px;
+}
+
+.about-subheading {
+  margin: 16px 0 6px;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.8;
+}
+
+.about-line {
+  margin: 0 0 8px;
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+
+.about-strong {
+  font-weight: 700;
+}
+
+.about-list {
+  margin: 0 0 12px;
+  padding-left: 20px;
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+
+.about-list li {
+  margin-bottom: 6px;
+}
+
+.about-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  color: inherit;
+  font-size: 14.5px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.about-btn {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  margin: 8px 0 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(128, 128, 128, 0.45);
+  background: transparent;
+  color: inherit;
+  font-size: 14.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.about-licences {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 13.5px;
+}
+
+.about-licences li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.12);
+}
+
+.licence-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.licence-version,
+.licence-id {
+  opacity: 0.8;
+}
+
+.licence-id {
+  margin-left: auto;
+}
+
+.licence-text {
+  margin: 8px 0 16px;
+  padding: 12px;
+  max-height: 60svh;
+  overflow: auto;
+  border-radius: 8px;
+  border: 1px solid rgba(128, 128, 128, 0.3);
+  font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

@@ -19,6 +19,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # Tags, so an untagged build can be versioned "<latest tag>-dev".
+          fetch-depth: 0
 
       - name: Set up Node
         uses: actions/setup-node@v4
@@ -28,6 +31,11 @@ jobs:
 
       - name: Install web dependencies
         run: npm ci
+
+      # Fails if a production dependency has no known licence or a non-permissive one, or if
+      # THIRD_PARTY_NOTICES.txt / src/generated/thirdPartyLicenses.json are out of date (npm run notices).
+      - name: Check open-source notices and licences
+        run: npm run notices:check
 
       - name: Type check
         run: npx tsc --noEmit -p .
@@ -60,9 +68,15 @@ jobs:
           restore-keys: |
             gradle-${{ runner.os }}-
 
-      - name: Build debug APK
+      # Untagged builds are "<latest release tag>-dev" with that tag's versionCode
+      # (scripts/release/version.mjs); release tags get their real version in release.yml.
+      - name: Derive build version
+        run: node scripts/release/version.mjs --dev | tee -a "$GITHUB_ENV"
+
+      # The debug APK and the minified release-test APK in one Gradle run.
+      - name: Build debug APK and release-test APK
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon
+        run: ./gradlew assembleDebug assembleReleaseTest --no-daemon
 
       # This app is offline-only by design (reads local SAF-granted files,
       # never fetches anything) - android.permission.INTERNET was removed
@@ -111,9 +125,75 @@ jobs:
             echo "| Debug (app-debug.apk) | $BYTES |"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # ---- The minified release-test build -------------------------------------------------------
+      # The real R8-minified release code, signed with the DEBUG key and installable as
+      # com.vach.reader.releasetest ("Vach RT"), so R8 problems show up on a phone before the store.
+      # NOT FOR UPLOAD: Google Play and GitHub Releases only ever get builds signed with the release keys.
+      - name: Release-test APK - INTERNET permission, identity, manifest policy
+        run: |
+          set -euo pipefail
+          APK="android/app/build/outputs/apk/releaseTest/app-releaseTest.apk"
+          ls -l "$(dirname "$APK")"
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          AAPT2=$(find "$SDK_ROOT/build-tools" -name aapt2 -type f | sort -V | tail -1)
+          if "$AAPT2" dump permissions "$APK" | grep -q "android.permission.INTERNET"; then
+            echo "::error::android.permission.INTERNET is present in the release-test APK"
+            exit 1
+          fi
+          echo "Confirmed: no INTERNET permission in the release-test APK"
+          .github/scripts/verify-apk-identity.sh "$APK" com.vach.reader.releasetest "Vach RT"
+          .github/scripts/verify-manifest-policy.sh "$APK" com.vach.reader.releasetest false
+
+      - name: Release-test APK - R8 kept the plugin classes and bridge method names
+        run: .github/scripts/verify-r8-keeps.sh android/app/build/outputs/apk/releaseTest/app-releaseTest.apk android/app/build/outputs/mapping/releaseTest/mapping.txt
+
+      - name: Release-test APK - contents (web bundle present, no source maps or keys)
+        run: |
+          set -euo pipefail
+          APK="android/app/build/outputs/apk/releaseTest/app-releaseTest.apk"
+          echo "=== Largest entries (uncompressed bytes, compressed bytes, name) ==="
+          unzip -v "$APK" | awk 'NR>3 && NF>=8 { print $1, $3, $8 }' | sort -n -r | head -15
+          entries=$(unzip -Z1 "$APK")
+          grep -qx 'assets/public/index.html' <<<"$entries" || { echo "::error::assets/public/index.html is missing - the web bundle was not packaged"; exit 1; }
+          if grep -qiE '\.map$|\.(jks|keystore|p12|pfx|pem)$' <<<"$entries"; then
+            echo "::error::A source map or key file is in the APK"
+            exit 1
+          fi
+          echo "Confirmed: web bundle present, no source maps or key files ($(grep -c '^assets/public/' <<<"$entries") web assets)"
+
+      - name: Release-test APK - native libraries and 16 KB page size
+        run: .github/scripts/verify-native-libs.sh android/app/build/outputs/apk/releaseTest/app-releaseTest.apk
+
+      - name: Report release-test APK size
+        run: |
+          set -euo pipefail
+          DEBUG=$(stat -c %s android/app/build/outputs/apk/debug/app-debug.apk)
+          RT=$(stat -c %s android/app/build/outputs/apk/releaseTest/app-releaseTest.apk)
+          echo "Release-test APK size: $RT bytes (debug: $DEBUG bytes)"
+          {
+            echo "### Minified release-test APK"
+            echo "| Build | Bytes |"
+            echo "| :-- | --: |"
+            echo "| Debug (app-debug.apk) | $DEBUG |"
+            echo "| Release-test, minified (app-releaseTest.apk) | $RT |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          mkdir -p release-test
+          cp android/app/build/outputs/apk/releaseTest/app-releaseTest.apk release-test/vach-release-test-NOT-FOR-UPLOAD.apk
+          cp android/app/build/outputs/mapping/releaseTest/mapping.txt release-test/r8-mapping.txt
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: vach-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Upload release-test APK (NOT FOR UPLOAD)
+        uses: actions/upload-artifact@v4
+        with:
+          name: vach-release-test-NOT-FOR-UPLOAD
+          path: |
+            release-test/vach-release-test-NOT-FOR-UPLOAD.apk
+            release-test/r8-mapping.txt
+          if-no-files-found: error
+          retention-days: 14

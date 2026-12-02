@@ -8,7 +8,9 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "notices": "node scripts/release/gen-notices.mjs",
+    "notices:check": "node scripts/release/gen-notices.mjs --check"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.2",

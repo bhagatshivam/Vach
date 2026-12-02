@@ -1,0 +1,284 @@
+[
+  {
+    "name": "androidx.activity:activity",
+    "version": "1.11.0",
+    "license": "Apache-2.0",
+    "group": "android"
+  },
+  {
+    "name": "androidx.appcompat:appcompat",
+    "version": "1.7.1",
+    "license": "Apache-2.0",
+    "group": "android"
+  },
+  {
+    "name": "androidx.coordinatorlayout:coordinatorlayout",
+    "version": "1.3.0",
+    "license": "Apache-2.0",
+    "group": "android"
+  },
+  {
+    "name": "androidx.core:core",
+    "version": "1.17.0",
+    "license": "Apache-2.0",
+    "group": "android"
+  },
+  {
+    "name": "androidx.core:core-splashscreen",
+    "version": "1.2.0",
+    "license": "Apache-2.0",
+    "group": "android"
+  },
+  {
+    "name": "androidx.documentfile:documentfile",
+    "version": "1.0.1",
+    "license": "Apache-2.0",
+    "group": "android"
+  },
+  {
+    "name": "androidx.fragment:fragment",
+    "version": "1.8.9",
+    "license": "Apache-2.0",
+    "group": "android"
+  },
+  {
+    "name": "androidx.webkit:webkit",
+    "version": "1.14.0",
+    "license": "Apache-2.0",
+    "group": "android"
+  },
+  {
+    "name": "org.apache.cordova:framework (bundled in Capacitor)",
+    "version": "14.0.1",
+    "license": "Apache-2.0",
+    "group": "android"
+  },
+  {
+    "name": "org.jetbrains.kotlin:kotlin-stdlib",
+    "version": "2.0.21",
+    "license": "Apache-2.0",
+    "group": "android"
+  },
+  {
+    "name": "@capacitor/android",
+    "version": "8.5.2",
+    "license": "MIT",
+    "group": "app"
+  },
+  {
+    "name": "@capacitor/app",
+    "version": "8.1.1",
+    "license": "MIT",
+    "group": "app"
+  },
+  {
+    "name": "@capacitor/core",
+    "version": "8.5.2",
+    "license": "MIT",
+    "group": "app"
+  },
+  {
+    "name": "@capacitor/preferences",
+    "version": "8.0.1",
+    "license": "MIT",
+    "group": "app"
+  },
+  {
+    "name": "@xmldom/xmldom",
+    "version": "0.8.15",
+    "license": "MIT",
+    "group": "app"
+  },
+  {
+    "name": "argparse",
+    "version": "1.0.10",
+    "license": "MIT",
+    "group": "app"
+  },
+  {
+    "name": "base64-js",
+    "version": "1.5.1",
+    "license": "MIT",
+    "group": "app"
+  },
+  {
+    "name": "core-util-is",
+    "version": "1.0.3",
+    "license": "MIT",
+    "group": "app"
+  },
+  {
+    "name": "dingbat-to-unicode",
+    "version": "1.0.2",
+    "license": "BSD-2-Clause",
+    "group": "app"
+  },
+  {
+    "name": "dompurify",
+    "version": "3.4.17",
+    "license": "Apache-2.0",
+    "group": "app"
+  },
+  {
+    "name": "duck",
+    "version": "0.1.12",
+    "license": "BSD-2-Clause",
+    "group": "app"
+  },
+  {
+    "name": "immediate",
+    "version": "3.0.6",
+    "license": "MIT",
+    "group": "app"
+  },
+  {
+    "name": "inherits",
+    "version": "2.0.4",
+    "license": "ISC",
+    "group": "app"
+  },
+  {
+    "name": "isarray",
+    "version": "1.0.0",
+    "license": "MIT",
+    "group": "app"
+  },
+  {
+    "name": "jszip",
+    "version": "3.10.2",
+    "license": "MIT",
+    "group": "app"
+  },
+  {
+    "name": "lie",
+    "version": "3.3.0",
+    "license": "MIT",
+    "group": "app"
+  },
+  {
+    "name": "lop",
+    "version": "0.4.2",
+    "license": "BSD-2-Clause",
+    "group": "app"
+  },
+  {
+    "name": "mammoth",
+    "version": "1.13.0",
+    "license": "BSD-2-Clause",
+    "group": "app"
+  },
+  {
+    "name": "option",
+    "version": "0.2.4",
+    "license": "BSD-2-Clause",
+    "group": "app"
+  },
+  {
+    "name": "pako",
+    "version": "1.0.11",
+    "license": "MIT AND Zlib",
+    "group": "app"
+  },
+  {
+    "name": "pdfjs-dist",
+    "version": "6.3.289",
+    "license": "Apache-2.0",
+    "group": "app"
+  },
+  {
+    "name": "process-nextick-args",
+    "version": "2.0.1",
+    "license": "MIT",
+    "group": "app"
+  },
+  {
+    "name": "react",
+    "version": "19.3.0",
+    "license": "MIT",
+    "group": "app"
+  },
+  {
+    "name": "react-dom",
+    "version": "19.3.0",
+    "license": "MIT",
+    "group": "app"
+  },
+  {
+    "name": "readable-stream",
+    "version": "2.3.8",
+    "license": "MIT",
+    "group": "app"
+  },
+  {
+    "name": "safe-buffer",
+    "version": "5.1.2",
+    "license": "MIT",
+    "group": "app"
+  },
+  {
+    "name": "scheduler",
+    "version": "0.28.0",
+    "license": "MIT",
+    "group": "app"
+  },
+  {
+    "name": "setimmediate",
+    "version": "1.0.5",
+    "license": "MIT",
+    "group": "app"
+  },
+  {
+    "name": "sprintf-js",
+    "version": "1.0.3",
+    "license": "BSD-3-Clause",
+    "group": "app"
+  },
+  {
+    "name": "string_decoder",
+    "version": "1.1.1",
+    "license": "MIT",
+    "group": "app"
+  },
+  {
+    "name": "tslib",
+    "version": "2.8.1",
+    "license": "0BSD",
+    "group": "app"
+  },
+  {
+    "name": "underscore",
+    "version": "1.13.8",
+    "license": "MIT",
+    "group": "app"
+  },
+  {
+    "name": "util-deprecate",
+    "version": "1.0.2",
+    "license": "MIT",
+    "group": "app"
+  },
+  {
+    "name": "xmlbuilder",
+    "version": "10.1.1",
+    "license": "MIT",
+    "group": "app"
+  },
+  {
+    "name": "@fontsource/atkinson-hyperlegible",
+    "version": "5.3.0",
+    "license": "OFL-1.1",
+    "group": "font"
+  },
+  {
+    "name": "@fontsource/literata",
+    "version": "5.3.0",
+    "license": "OFL-1.1",
+    "group": "font"
+  },
+  {
+    "name": "@fontsource/merriweather",
+    "version": "5.3.0",
+    "license": "OFL-1.1",
+    "group": "font"
+  }
+]

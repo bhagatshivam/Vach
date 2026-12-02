@@ -3,7 +3,7 @@
 > Marathi for "Read" (imperative of वाचणे) — a native Android app for reading a personal offline library of PDF and EPUB novels and light novels.
 
 **Status:** Phases 1–3 built and passing real-device testing — SAF folder access, EPUB/PDF continuous-scroll reading, font/theme controls, reading-position memory, and PDF image-page fallback (textless/scanned pages) all working fully offline. M2b (extracting embedded images from otherwise text-bearing PDF pages) is not started.
-**Platform:** Android (native, sideloaded APK — no Play Store distribution for now)
+**Platform:** Android (native). Distributed as a sideloaded APK from GitHub Releases; preparation for Google Play (signed `.aab`, store paperwork) is in [docs/release-signing.md](docs/release-signing.md) and [docs/play/](docs/play/).
 
 ---
 
@@ -81,7 +81,7 @@ A web app was considered first but rejected: browsers can't get **persistent** a
 - **PDF:** [pdf.js](https://mozilla.github.io/pdf.js/) for text extraction and rasterizing image-only pages.
 - **EPUB:** Direct unzip + XHTML/OPF parsing (no external EPUB library expected to be necessary).
 - **App state:** Local on-device storage only (SQLite via Capacitor plugin, or JSON/local storage) for library index, reading progress, and settings.
-- **Build pipeline:** GitHub Actions (Android SDK preinstalled on GitHub's runners) builds a debug APK on every branch push, and a release-signed APK on every `v*` tag, which is published as a GitHub Release.
+- **Build pipeline:** GitHub Actions (Android SDK preinstalled on GitHub's runners) builds a debug APK and a minified **release-test** APK (debug-signed, installs as "Vach RT", for finding R8 problems; never for upload) on every branch push, and on every `v*` tag a release-signed APK (published as a GitHub Release) and, when the Play upload-key secrets exist, a signed `.aab`. The tag is the version.
 
 ---
 
@@ -140,7 +140,7 @@ The whole point of Phase 1 is that folder access survives restarts and reboots w
 ## Known Constraints
 
 - Font/text customization is impossible on scanned or image-only pages — no text to restyle. A hard limitation of the source material.
-- No Play Store distribution without a $25 developer account + review — not planned; sideloaded APK only.
+- Google Play needs a $25 developer account and, for a new personal account, a 14-day closed test with 12 testers first; the preparation is done (see [docs/play/launch-checklist.md](docs/play/launch-checklist.md)), the publishing is the owner's decision.
 - Reflow quality will be worse on complex PDFs (multi-column academic papers, heavy footnotes/tables). The target library skews toward clean single-column novels/light novels, so this is a low-priority edge case.
 
 ---

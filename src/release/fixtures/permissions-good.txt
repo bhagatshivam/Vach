@@ -1,0 +1,2 @@
+package: com.vach.reader
+uses-permission: name='com.vach.reader.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'

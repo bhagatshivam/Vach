@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type CSSProperties, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import {
   addFileSources,
   addFolderSource,
@@ -16,6 +16,8 @@ import { useSystemTheme } from '../lib/systemTheme';
 
 interface LibraryScreenProps {
   onOpenBook: (file: LibraryFile) => void;
+  /** Opens the About screen (version, privacy, open-source licences). Omitted where there is no such screen (some tests). */
+  onOpenAbout?: () => void;
   /** Set while the sources sheet is open, cleared when it closes or this
    *  component unmounts - lets App.tsx's single hardware-back listener
    *  close the sheet first instead of leaving the screen or exiting. */
@@ -67,29 +69,36 @@ function BookRow({ file, title, progressFraction, onOpen }: BookRowProps) {
   const format = detectFormat(file.name);
   const showProgress = typeof progressFraction === 'number' && progressFraction > 0;
   const barPercent = showProgress ? (isFinished(progressFraction) ? 100 : Math.round(progressFraction * 100)) : 0;
+  // What TalkBack reads for the whole row: one clear sentence instead of the title, "EPUB" twice and a bare bar.
+  const spoken = `${title}, ${format ? format.toUpperCase() : file.name}${showProgress ? (isFinished(progressFraction) ? ', finished' : `, ${barPercent}% read`) : ''}`;
   return (
-    <li className="book-row" onClick={onOpen}>
-      <span className={`fmt-badge${format ? ` ${format}` : ''}`}>{(format ?? '?').toUpperCase()}</span>
-      <div className="book-main">
-        <span className="book-title">{title}</span>
-        <span className="book-meta">{format ? format.toUpperCase() : file.name}</span>
-        {/* Always rendered, not conditionally - a book-row's height must stay
-            identical whether or not it has progress, which matters once the
-            list holds a few thousand rows (see .book-row's own comment).
-            visibility:hidden (not a conditional render) reserves the exact
-            same space either way. */}
-        <span className={`progress-track${showProgress ? '' : ' invisible'}`} aria-hidden="true">
-          <span className="progress-fill" style={{ width: `${barPercent}%` }} />
+    <li className="book-row">
+      {/* A real button (not a clickable <li>): reachable by TalkBack and a keyboard, and at least 48 dp tall. */}
+      <button type="button" className="book-row-main" onClick={onOpen} aria-label={spoken}>
+        <span className={`fmt-badge${format ? ` ${format}` : ''}`} aria-hidden="true">
+          {(format ?? '?').toUpperCase()}
         </span>
-      </div>
-      <span className="chev" aria-hidden="true">
-        &#8250;
-      </span>
+        <span className="book-main" aria-hidden="true">
+          <span className="book-title">{title}</span>
+          <span className="book-meta">{format ? format.toUpperCase() : file.name}</span>
+          {/* Always rendered, not conditionally - a book-row's height must stay
+              identical whether or not it has progress, which matters once the
+              list holds a few thousand rows (see .book-row's own comment).
+              visibility:hidden (not a conditional render) reserves the exact
+              same space either way. */}
+          <span className={`progress-track${showProgress ? '' : ' invisible'}`}>
+            <span className="progress-fill" style={{ width: `${barPercent}%` }} />
+          </span>
+        </span>
+        <span className="chev" aria-hidden="true">
+          &#8250;
+        </span>
+      </button>
     </li>
   );
 }
 
-export default function LibraryScreen({ onOpenBook, sheetCloseRef }: LibraryScreenProps) {
+export default function LibraryScreen({ onOpenBook, onOpenAbout, sheetCloseRef }: LibraryScreenProps) {
   const [settings, setSettings] = useState<ReaderSettings>(DEFAULT_READER_SETTINGS);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [sources, setSources] = useState<SourceInfo[]>([]);
@@ -105,6 +114,7 @@ export default function LibraryScreen({ onOpenBook, sheetCloseRef }: LibraryScre
   // might have changed - it isn't React state itself, so reading it doesn't
   // automatically trigger a re-render; this is just the signal to re-read it.
   const [progressTick, setProgressTick] = useState(0);
+  const sheetCloseButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     getReaderSettings().then((loaded) => {
@@ -253,6 +263,11 @@ export default function LibraryScreen({ onOpenBook, sheetCloseRef }: LibraryScre
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // A screen-reader or keyboard user lands inside the sheet when it opens.
+  useEffect(() => {
+    if (sheetOpen) sheetCloseButton.current?.focus();
+  }, [sheetOpen]);
+
   const themeColors = settings.theme === 'custom' ? { background: settings.customBackground, text: settings.customText } : THEME_COLORS[settings.theme];
   const rootStyle: CSSProperties = { background: themeColors.background, color: themeColors.text };
   // Page background + status/navigation bars follow the theme (once the saved theme is known).
@@ -284,13 +299,17 @@ export default function LibraryScreen({ onOpenBook, sheetCloseRef }: LibraryScre
             <span>
               <strong>Can&apos;t access &quot;{f.displayName}&quot;</strong> - {PERMISSION_REASON_TEXT[f.reason]}.
             </span>
-            <button className="banner-remove-btn" onClick={() => handleRemoveSource(f.source.uri)}>
+            <button className="banner-remove-btn" onClick={() => handleRemoveSource(f.source.uri)} aria-label={`Remove ${f.displayName}`}>
               Remove
             </button>
           </div>
         ))}
 
-        {error && <p className="error">{error}</p>}
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
 
         {continueReading && (
           <button className="continue-reading" onClick={() => onOpenBook(continueReading.file)}>
@@ -337,7 +356,7 @@ export default function LibraryScreen({ onOpenBook, sheetCloseRef }: LibraryScre
             </div>
 
             {scanning && (
-              <div className="scan-row">
+              <div className="scan-row" role="status">
                 <span className="spinner" aria-hidden="true" /> Scanning your library...
               </div>
             )}
@@ -351,6 +370,7 @@ export default function LibraryScreen({ onOpenBook, sheetCloseRef }: LibraryScre
                   <button
                     key={opt.id}
                     className={sortMode === opt.id ? 'active' : ''}
+                    aria-pressed={sortMode === opt.id}
                     onClick={() => handleSortModeChange(opt.id)}
                   >
                     {opt.label}
@@ -382,10 +402,10 @@ export default function LibraryScreen({ onOpenBook, sheetCloseRef }: LibraryScre
 
       {sheetOpen && (
         <div className="sheet-overlay" onClick={closeSheet}>
-          <div className="sheet" style={rootStyle} onClick={(e) => e.stopPropagation()}>
+          <div className="sheet" style={rootStyle} role="dialog" aria-modal="true" aria-labelledby="sources-heading" onClick={(e) => e.stopPropagation()}>
             <div className="sheet-header">
-              <h2>Sources</h2>
-              <button className="icon-btn" onClick={closeSheet} aria-label="Close">
+              <h2 id="sources-heading">Sources</h2>
+              <button className="icon-btn" onClick={closeSheet} aria-label="Close" ref={sheetCloseButton}>
                 &times;
               </button>
             </div>
@@ -403,12 +423,18 @@ export default function LibraryScreen({ onOpenBook, sheetCloseRef }: LibraryScre
                   <li key={source.uri}>
                     <span className="source-badge">{source.type === 'folder' ? 'Folder' : 'File'}</span>
                     <span className="source-name">{displayName}</span>
-                    <button className="remove-button" onClick={() => handleRemoveSource(source.uri)}>
+                    <button className="remove-button" onClick={() => handleRemoveSource(source.uri)} aria-label={`Remove ${displayName}`}>
                       Remove
                     </button>
                   </li>
                 ))}
               </ul>
+            )}
+
+            {onOpenAbout && (
+              <button className="sheet-about" onClick={onOpenAbout}>
+                About Vach, privacy and licences
+              </button>
             )}
           </div>
         </div>
