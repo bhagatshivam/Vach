@@ -16,7 +16,7 @@ import { useSystemTheme } from '../lib/systemTheme';
 
 interface LibraryScreenProps {
   onOpenBook: (file: LibraryFile) => void;
-  /** Opens the About screen (version, privacy, open-source licences). Omitted where there is no such screen (some tests). */
+  /** Opens the About screen (version, privacy, third-party licences). Omitted where there is no such screen (some tests). */
   onOpenAbout?: () => void;
   /** Set while the sources sheet is open, cleared when it closes or this
    *  component unmounts - lets App.tsx's single hardware-back listener

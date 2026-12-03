@@ -104,9 +104,9 @@ export default function AboutScreen({ onBack }: AboutScreenProps) {
 
         <section className="about-section" aria-labelledby="about-licences-heading">
           <h2 id="about-licences-heading" className="about-heading">
-            Open-source licences
+            Third-party licences
           </h2>
-          <p className="about-line">Vach is built on free software. Its notices are listed here and work offline.</p>
+          <p className="about-line">Vach includes third-party libraries. Their licence notices are listed here and work offline.</p>
           <button className="about-btn" aria-expanded={listOpen} aria-controls="about-licence-list" onClick={() => setListOpen((open) => !open)}>
             {listOpen ? 'Hide' : 'Show'} the {entries.length} components
           </button>
