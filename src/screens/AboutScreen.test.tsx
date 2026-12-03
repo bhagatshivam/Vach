@@ -78,7 +78,7 @@ describe('AboutScreen', () => {
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 
-  it('lists the open-source components on request, grouped, with their licences', () => {
+  it('lists the third-party components on request, grouped, with their licences', () => {
     render(<AboutScreen onBack={() => {}} />);
     expect(screen.queryByTestId('licence-list')).toBeNull();
     const toggle = screen.getByRole('button', { name: `Show the ${licenses.length} components` });

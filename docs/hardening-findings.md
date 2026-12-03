@@ -186,7 +186,7 @@ Not measured here (needs the phone): real TalkBack swipe order and announcements
 
 ## C. What was added for the store (not findings)
 
-About screen (version, "Works fully offline. Collects nothing.", privacy, open-source licences, all themes, labelled); `THIRD_PARTY_NOTICES.txt` and `src/generated/thirdPartyLicenses.json` generated from the lockfile (47 production components; CI fails on an unknown or non-permissive licence or a stale file); a minified release-test build; the tag-derived version; the signed `.aab` job; the Play paperwork in `docs/play/`.
+About screen (version, "Works fully offline. Collects nothing.", privacy, third-party licences, all themes, labelled); `THIRD_PARTY_NOTICES.txt` and `src/generated/thirdPartyLicenses.json` generated from the lockfile (47 production components; CI fails on an unknown or non-permissive licence or a stale file); a minified release-test build; the tag-derived version; the signed `.aab` job; the Play paperwork in `docs/play/`.
 
 ## Verification (Phase 7; each long check run once, one at a time, detached, 15-minute cap)
 

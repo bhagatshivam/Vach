@@ -34,7 +34,7 @@ jobs:
 
       # Fails if a production dependency has no known licence or a non-permissive one, or if
       # THIRD_PARTY_NOTICES.txt / src/generated/thirdPartyLicenses.json are out of date (npm run notices).
-      - name: Check open-source notices and licences
+      - name: Check third-party notices and licences
         run: npm run notices:check
 
       - name: Type check

@@ -1354,7 +1354,7 @@
   cursor: pointer;
 }
 
-/* About screen (version, privacy, open-source licences). Same themed full-bleed shell as the library. */
+/* About screen (version, privacy, third-party licences). Same themed full-bleed shell as the library. */
 
 .about-header {
   gap: 8px;

@@ -143,7 +143,7 @@ jobs:
       - name: Install web dependencies
         run: npm ci
 
-      - name: Check open-source notices and licences
+      - name: Check third-party notices and licences
         run: npm run notices:check
 
       - name: Type check

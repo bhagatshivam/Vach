@@ -10,9 +10,9 @@ title: Vach privacy policy
 
 ## Who is responsible
 
-Vach is an open-source reading app developed by Shivam Bhagat (<https://github.com/bhagatshivam/Vach>).
+Vach is a reading app developed by Shivam Bhagat.
 
-Contact for privacy questions: **[YOUR CONTACT EMAIL]**
+Contact for privacy questions: vach.reader@gmail.com
 
 ## What Vach reads
 
@@ -37,7 +37,7 @@ Android's backup is turned off for Vach, so none of this is copied to Google Dri
 
 - It does not collect, transmit or share any personal data, with anyone.
 - It has no account or sign-in, no advertising, no analytics, no tracking, and no crash-reporting service.
-- It contains no third-party SDKs that talk to a server. The open-source libraries it uses are listed in the app (Library → gear → **About Vach, privacy and licences** → **Open-source licences**).
+- It contains no third-party SDKs that talk to a server. The third-party libraries it uses, with their licences, are listed in the app (Library → gear → **About Vach, privacy and licences** → **Third-party licences**).
 - It does not connect to the internet at all.
 
 ## Two things that are outside Vach
