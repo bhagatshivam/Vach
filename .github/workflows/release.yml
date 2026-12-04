@@ -457,32 +457,50 @@ jobs:
     env:
       TAG: ${{ github.ref_name }}
     steps:
-      - name: Check for the Play upload-key secrets
+      # Each Play upload-key secret (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD) is used if it is set;
+      # otherwise the matching sideload-key secret (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS,
+      # ANDROID_KEY_PASSWORD) stands in for it. Reusing the release key as the upload key is deliberate (docs/release-signing.md).
+      # Only the NAMES that were used are ever printed, never a value.
+      - name: Check for the Play upload-key secrets (falling back to the ANDROID_* ones)
         id: secrets
         env:
-          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 || secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS || secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || secrets.ANDROID_KEY_PASSWORD }}
+          HAS_NEW_B64: ${{ secrets.KEYSTORE_BASE64 != '' }}
+          HAS_NEW_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD != '' }}
+          HAS_NEW_ALIAS: ${{ secrets.KEY_ALIAS != '' }}
+          HAS_NEW_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD != '' }}
         run: |
           set -euo pipefail
           missing=()
-          [ -n "$KEYSTORE_B64" ] || missing+=(KEYSTORE_BASE64)
-          [ -n "$STORE_PASSWORD" ] || missing+=(KEYSTORE_PASSWORD)
-          [ -n "$KEY_ALIAS" ] || missing+=(KEY_ALIAS)
-          [ -n "$KEY_PASSWORD" ] || missing+=(KEY_PASSWORD)
+          [ -n "$KEYSTORE_B64" ] || missing+=("KEYSTORE_BASE64 or ANDROID_KEYSTORE_BASE64")
+          [ -n "$STORE_PASSWORD" ] || missing+=("KEYSTORE_PASSWORD or ANDROID_KEYSTORE_PASSWORD")
+          [ -n "$KEY_ALIAS" ] || missing+=("KEY_ALIAS or ANDROID_KEY_ALIAS")
+          [ -n "$KEY_PASSWORD" ] || missing+=("KEY_PASSWORD or ANDROID_KEY_PASSWORD")
           if [ ${#missing[@]} -gt 0 ]; then
-            echo "Play upload-key secrets not set (${missing[*]}): skipping the .aab build."
-            echo "::notice::No .aab built - set KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD (docs/release-signing.md) to enable it."
-            echo "### Play bundle skipped" >> "$GITHUB_STEP_SUMMARY"
-            echo "The Play upload-key secrets are not set (missing: ${missing[*]}). See docs/release-signing.md." >> "$GITHUB_STEP_SUMMARY"
+            echo "Play signing secrets not set (${missing[*]}): skipping the .aab build."
+            echo "::notice::No .aab built - set the ANDROID_* signing secrets, or KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD (docs/release-signing.md)."
+            {
+              echo "### Play bundle skipped (NO .aab WAS BUILT)"
+              echo "Signing secrets not set. Missing: ${missing[*]}. See docs/release-signing.md."
+            } >> "$GITHUB_STEP_SUMMARY"
             echo "present=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "$STORE_PASSWORD" != "$KEY_PASSWORD" ]; then
-            echo "::error::KEY_PASSWORD must equal KEYSTORE_PASSWORD (PKCS12 keystores have a single password)"
+            echo "::error::The key password must equal the keystore password (PKCS12 keystores have a single password)"
             exit 1
           fi
+          src() { if [ "$1" = "true" ]; then echo "$2"; else echo "$3 (fallback)"; fi; }
+          {
+            echo "### Play bundle signing secrets in use (names only)"
+            echo "- keystore: $(src "$HAS_NEW_B64" KEYSTORE_BASE64 ANDROID_KEYSTORE_BASE64)"
+            echo "- password: $(src "$HAS_NEW_STORE_PASSWORD" KEYSTORE_PASSWORD ANDROID_KEYSTORE_PASSWORD)"
+            echo "- alias: $(src "$HAS_NEW_ALIAS" KEY_ALIAS ANDROID_KEY_ALIAS)"
+            echo "- key password: $(src "$HAS_NEW_KEY_PASSWORD" KEY_PASSWORD ANDROID_KEY_PASSWORD)"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
           echo "present=true" >> "$GITHUB_OUTPUT"
 
       - name: Checkout
@@ -547,7 +565,7 @@ jobs:
       - name: Decode upload keystore
         if: steps.secrets.outputs.present == 'true'
         env:
-          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 || secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
           umask 077
@@ -559,9 +577,9 @@ jobs:
         if: steps.secrets.outputs.present == 'true'
         working-directory: android
         env:
-          VACH_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          VACH_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          VACH_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          VACH_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
+          VACH_KEY_ALIAS: ${{ secrets.KEY_ALIAS || secrets.ANDROID_KEY_ALIAS }}
+          VACH_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || secrets.ANDROID_KEY_PASSWORD }}
         run: ./gradlew bundleRelease --no-daemon
 
       - name: Remove upload keystore
@@ -584,7 +602,9 @@ jobs:
             echo "::error::The bundle is signed with an Android debug key"
             exit 1
           fi
-          echo "$out" | grep -m3 -E 'Signed by|Owner:|SHA-?256' || true
+          # The signing certificate's SHA-256, to compare with the one in the README / .github/release-cert.sha256.
+          signer=$(keytool -printcert -jarfile "$AAB" 2>/dev/null | grep -m1 'SHA256:' | sed -E 's/^[[:space:]]*SHA256:[[:space:]]*//' || true)
+          echo "Bundle signer certificate SHA-256: ${signer:-unknown}"
           # The permission name sits in the manifest's string table if the permission is declared at all.
           # (grep -c reads everything, so pipefail cannot be fooled by an early-closing grep -q.)
           hits=$(unzip -p "$AAB" base/manifest/AndroidManifest.xml | strings | grep -c 'android.permission.INTERNET' || true)
@@ -598,6 +618,8 @@ jobs:
             echo "| Version name | Version code | Bytes |"
             echo "| :-- | --: | --: |"
             echo "| $VACH_VERSION_NAME | $VACH_VERSION_CODE | $(stat -c %s "$AAB") |"
+            echo
+            echo "Signer certificate SHA-256: \`${signer:-unknown}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the bundle

@@ -108,7 +108,7 @@ git tag -a v1.10.0 -m "Vach 1.10.0" -m "What changed in this release."
 git push origin v1.10.0
 ```
 
-The same tag also builds the signed Google Play bundle if the Play upload-key secrets are set (see [release-signing.md](release-signing.md)).
+The same tag also builds the signed Google Play bundle (`.aab`). It signs with the same four `ANDROID_*` secrets unless you have set the separate `KEYSTORE_BASE64` / `KEYSTORE_PASSWORD` / `KEY_ALIAS` / `KEY_PASSWORD` ones (see [release-signing.md](release-signing.md)). The run's summary says which secret names were used and, if no signing secrets exist at all, says that **no .aab was built**.
 
 A tag with a suffix (`v2.0.0-rc1`) is published as a **pre-release**. GitHub's `/releases/latest/download/Vach.apk` link ignores pre-releases, so it keeps serving the last stable release.
 
