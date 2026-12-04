@@ -4,8 +4,10 @@ Vach is delivered in two ways, each with its own key. They are deliberately sepa
 
 | | Where it goes | Signed with | GitHub secrets | Workflow |
 |---|---|---|---|---|
-| **Sideload APK** | GitHub Releases (`Vach.apk`) | the **release key** (already set up, see [RELEASING.md](RELEASING.md)) | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | `release.yml`, job *Build and verify release APK* |
-| **Google Play bundle (.aab)** | Play Console (you upload it by hand) | the **upload key** (new, this document) | `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` | `release.yml`, job *Build signed Play bundle* |
+| **Sideload APK** | GitHub Releases (`Vach.apk`) | the **release key** (see [RELEASING.md](RELEASING.md)) | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | `release.yml`, job *Build and verify release APK* |
+| **Google Play bundle (.aab)** | Play Console (you upload it by hand) | the **upload key**: the same release key, **by choice** (below) | `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` **if set, otherwise the matching `ANDROID_*` secret** | `release.yml`, job *Build signed Play bundle* |
+
+**You only need the four `ANDROID_*` secrets.** The Play job uses each of the four `KEYSTORE_*` / `KEY_*` secrets if it exists and otherwise falls back to the matching `ANDROID_*` one, so the same release key signs both the APK and the Play bundle. Reusing it as the Play upload key is a deliberate choice of this project. The job's run summary lists which secret *names* were used (never a value), and the bundle's signing-certificate SHA-256 (which, with this setup, equals the one in the README and `.github/release-cert.sha256`).
 
 Nothing in this repository talks to Google Play. CI builds the signed `.aab`; you download it and upload it in the Play Console.
 
@@ -40,7 +42,9 @@ The sideloaded 1.9.0 that already exists carries versionCode 20. The new scheme 
 
 ---
 
-## 2. Create the upload keystore (once)
+## 2. Create a separate upload keystore (optional: not needed with the current setup)
+
+This section is only for the day you decide **not** to reuse the release key as the upload key. With the current setup there is nothing to create: the release keystore and its four `ANDROID_*` secrets already exist (section 3 of [RELEASING.md](RELEASING.md)).
 
 `keytool` comes with any JDK; Android Studio bundles one (paths in [RELEASING.md](RELEASING.md)). Pick a long, random password and keep it in a password manager. The file you create is called `vach-upload.jks`.
 
@@ -66,7 +70,9 @@ Check it, and note the fingerprint (public, safe to share):
 keytool -list -v -keystore vach-upload.jks -alias upload | grep 'SHA256:'
 ```
 
-## 3. Put it in GitHub as secrets
+## 3. Put a separate upload key in GitHub as secrets (optional)
+
+Only if you made a separate upload keystore in section 2. These secrets then take precedence over the `ANDROID_*` ones for the Play bundle only; the sideload APK keeps using the `ANDROID_*` key.
 
 The four secrets are `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` (`upload`) and `KEY_PASSWORD` (the same password again). With the GitHub CLI (`gh auth login` first; `gh secret set NAME` with no value prompts, so passwords stay out of your shell history):
 
@@ -94,6 +100,8 @@ Until all four exist, the *Build signed Play bundle* job passes without building
 
 ## 4. Back it up (do this before anything else)
 
+**With the current setup this one keystore is both the sideload signing key and the Play upload key.** Losing it costs more than losing a separate upload key would (see section 6).
+
 The keystore file and its password exist nowhere else. Keep **three** copies of the `.jks` and the password:
 
 1. in a password manager that stores files or notes (the password and the file, or the base64 text),
@@ -120,6 +128,8 @@ Because Play holds the app signing key, this is recoverable:
 
 Users are unaffected. (If the **release key** of the sideload channel is lost, nothing like this exists: nobody can update their sideloaded install, they would have to uninstall and reinstall and lose reading positions. That is why the keystore must be backed up.)
 
+**Because the release key is also the upload key here:** the Play side is recoverable (the steps above), but the **sideloaded APK is not**: nobody could update an installed APK, and Google's developer-verification pages say that if you lose your signing key you cannot register your packages. A leaked release key is worse than a leaked separate upload key, because it also lets someone sign an APK that Android would accept as an update to the sideloaded app. That is the price of reusing one key; keep it backed up in three places (section 4).
+
 ## 7. Cutting a Play release
 
 1. Merge everything to `main`; check CI is green.
@@ -140,9 +150,10 @@ A tag with a suffix (`v1.10.0-rc1`) builds everything too; mark it as a pre-rele
 
 Every push builds `vach-release-test-NOT-FOR-UPLOAD` (Actions → the run → Artifacts): the real R8-minified code, signed with the debug key, installing as **Vach RT** (`com.vach.reader.releasetest`) beside the other builds. Use it to find minification problems on your phone. It can never be published: it is signed with a throw-away key and has a different app id.
 
-## 9. Decision for you: what about people who already installed the GitHub APK?
+## 9. What about people who already installed the GitHub APK?
 
-- **Option A (recommended): a clean Play identity.** Use the new upload key and let Google create the app signing key. Play users and GitHub-APK users are separate populations; moving from one to the other means uninstalling first (reading positions and folder grants do not carry over either way).
-- **Option B: one identity everywhere.** When you create the app in the Play Console, choose to **upload your existing release key as the app signing key** (the console walks you through exporting it with Google's PEPK tool). Then a GitHub-APK user can install from Play over their existing install without uninstalling. The cost: Google then holds a copy of that key, and you must still keep your own backup. It cannot be changed later.
+Decided: the **release key is also the Play upload key** (see the top of this document). Play App Signing is still on, so **Google creates its own app signing key** and signs the copies Play delivers. That means:
 
-In both options the four `KEYSTORE_*` / `KEY_*` secrets hold the **upload key**: a new keystore as in step 2. (In Option B you may also simply reuse the release keystore as the upload key, with the same values as the `ANDROID_*` secrets.) Tell me which you want and I will adjust the docs; the code works with either.
+- The Play copy and the GitHub APK have **different signatures**. Android will not update one with the other: a person who switches channel uninstalls first (reading positions and folder grants do not carry over).
+- The alternative, **one signature everywhere**, is a different decision and is *not* what this project does: when creating the app in the Play Console you would choose to **upload your existing release key as the app signing key** (an export with Google's PEPK tool). Google would then hold a copy of that key, and it cannot be changed afterwards. If you ever want that, say so before you create the app in the Play Console.
+- Both signing keys can be registered for developer verification ([launch-checklist.md](play/launch-checklist.md), section 11).
